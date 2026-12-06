@@ -1,0 +1,148 @@
+# Score Pianist
+
+Upload a score (PDF, photos or MusicXML), sing, and a sampled grand piano plays the accompaniment, setting its dynamics from your voice in real time. The score scrolls along with a cursor and the current bar highlighted.
+
+## Run
+
+```bash
+cd score-pianist
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python app.py                # → http://localhost:5173  (use Chrome)
+```
+
+The microphone only works on `localhost` or HTTPS.
+
+### Install an OMR engine (to read images/PDFs)
+
+You need at least one. You don't need any if you upload MusicXML or .mxl exported from MuseScore.
+
+| Engine | Best for | Install |
+|---|---|---|
+| **Audiveris** | clean printed PDFs, multi-page scores (most accurate) | Download the installer from github.com/Audiveris/audiveris/releases. If it isn't on your PATH, set `AUDIVERIS_BIN=/Applications/Audiveris.app/Contents/MacOS/Audiveris` |
+| **homr** | phone photos of sheet music | `pip install homr` (downloads its models on first run) |
+| **oemer** | fallback | `pip install oemer` |
+
+`auto` tries Audiveris → homr → oemer. The script also works on its own:
+
+```bash
+python omr.py score.pdf -o score.musicxml
+python omr.py p1.jpg p2.jpg --engine homr -o song.musicxml
+```
+
+OMR is never perfect. If notes come out wrong, open the downloaded MusicXML in MuseScore, fix it, and upload it again.
+
+## Library
+
+Every score you upload is saved automatically in `library/`. Each score has its own folder with the MusicXML, the original PDF/photos, and earlier versions. The **Library** panel lets you:
+- open a score: it reopens with the parts, tempo and guide setting you used last
+- rename, download the MusicXML, or open the original file
+- **replace a score with a corrected MusicXML**: fix the recognition mistakes in MuseScore, then upload the fixed file (the old version is kept in `versions/`)
+- delete a score: it's moved to `library/.trash/`, so you can recover it
+
+The last score you opened loads automatically the next time you visit.
+
+## Following you (score following)
+
+Mark the part you sing as **🎤 I sing** and turn on **Listen**. The app works out which note of the vocal line you're on (`static/js/follower.js`).
+
+**How the piano behaves (Follow me):**
+- **It keeps its own steady tempo.** Set it with the Tempo slider.
+- **It speeds up only when you lead**, i.e. when your notes start before the piano gets there (2 notes in a row). When you settle back, it eases back to its base tempo. It never drags behind a late singer.
+- **It waits for you only where a real accompanist would.** These are computed from the score:
+  - your entrances after a rest (and the first note after you press Play)
+  - **fermatas in your line**: the piano waits for you to reach the note. While you hold it, it plays nothing new, even chords written under the held note. When you finish (stop singing or move on), its next chord comes right away (colla voce)
+  - fermatas on your rests (pauses): it waits for your next entrance
+  - breath marks and caesuras
+  - text marks like *rit., rall., colla voce, ad lib., a piacere*
+  - the end of a long held note
+  - places where the piano part is silent
+
+  - **fermatas in the piano part**: the piano holds them (about as long again as written)
+
+  If you sing for 2 seconds and it still can't place you, it carries on, but only past the minor waiting points (a note you sing alone while the piano rests). It never skips your entrances, fermatas, or the piano coming back in with you.
+
+**How it listens:**
+- **Vibrato-proof pitch:** pitch is averaged over one vibrato cycle, it ignores scoops into a note, and it only counts a new note once the pitch has settled.
+- **Repeated notes:** detected from the consonant or breath gap between syllables.
+- **Never skips:** when you're ahead, the piano catches up by playing up to 30% faster for a moment, and every note is still played. If you seem more than 2 beats ahead, it treats that as a mishearing and ignores it.
+- **Ignores its own sound:** on speakers, notes the piano just played are ignored (tick "I'm wearing headphones" if you are).
+
+**Other timing modes:** "Wait for me at every note" (recitative, first read-through) and "Fixed tempo".
+
+**🔍 What it hears** (in the live bar) shows a log of the notes it matched, the places it waited, and the notes it ignored. It's useful when something feels off.
+
+`selftest-follow.html` runs simulated singers through the follower (operatic vibrato, scoops, rushing, rubato, holds, octave displacement, speaker bleed, OMR errors).
+
+## Lyrics
+
+Lyrics in the MusicXML are shown under the notes. Audiveris tries to read lyrics from printed PDFs. homr doesn't read lyrics. To add or fix lyrics, open a score from the library and click **✎ Lyrics…**:
+- Paste the text. Separate syllables with `-` and use `_` to hold a syllable over the next note.
+- **Split syllables** hyphenates Italian or Spanish automatically. Check it against the music: it writes "mio" as one syllable even when the music sets it as "mi-o".
+- The counter tells you whether the syllables and notes line up. Saving keeps the previous version in `versions/`.
+
+## Video & YouTube (section 5)
+
+Some songs have no piano-only video on YouTube. For those:
+
+1. **🔎 Is there a piano-only video already?** searches YouTube for “title composer piano accompaniment”. With YouTube connected, the results show in the app; otherwise a YouTube search opens in a new tab.
+2. **🎬 Make a video of the piano part:**
+   - The piano part plays **as written**: written tempo × the Tempo slider, written dynamics, and fermatas held. The same Salamander piano is rendered in your browser.
+   - The video starts with a **title card** showing the title and composer. Both are taken from the score and the file name, and you can edit them.
+   - Then come **your original PDF/photos**, two pages side by side, so the lyrics are there. The current bar is highlighted with a moving cursor, and the pages slide over when the music gets to the next one.
+   - Bars are found on the pages automatically (`layout.py`): staves, systems and barlines, matched to the bars in the MusicXML.
+   - The result is saved to `library/<id>/video.mp4` (1080p). You can preview and download it in the app.
+3. **⬆ Upload** to your YouTube channel as Unlisted (default), Private or Public. It always asks before uploading.
+
+**You need:**
+- `brew install ffmpeg`
+- `pip install -r requirements.txt`, for the Google libraries
+- for YouTube, a one-time setup. You can also find these steps in the app (section 5 → "how to connect your channel"):
+  1. Create a project at console.cloud.google.com.
+  2. Enable **YouTube Data API v3**.
+  3. Set up the OAuth consent screen (External) and add yourself as a test user.
+  4. Create an **OAuth client ID** of type **Desktop app** and download the JSON.
+  5. In the app, choose that file with **Choose client JSON…**, then click **Connect YouTube**.
+
+  Your sign-in is saved in `youtube_token.json`. Both files are git-ignored.
+
+Before you upload, check the score edition's copyright. Old music is public domain, but a modern engraving or edition may not be (IMSLP scans are usually safe).
+
+## How the pianist listens
+
+`static/js/voice.js`: mic, then an 80 Hz high-pass filter, then RMS loudness (dBFS) and YIN pitch/clarity. Auto-gain and noise suppression are turned **off**, because they would flatten your dynamics.
+
+`static/js/dynamics.js`: the "ear":
+- **Calibrated**: loudness is measured against *your* soft and loud range ("Calibrate voice").
+- **Voicing gate**: a sound only counts as singing if it's pitched (YIN clarity), so breaths, clicks and room noise are ignored.
+- **Smoothing**: fast attack and slow release, so consonants and vibrato don't make the piano flicker.
+- **Anticipation**: during a crescendo or diminuendo, the piano leans slightly ahead of you.
+- **Accompanist mode**: stays a little under your voice, and fills in when you rest by holding the phrase level and then drifting back to the written dynamic.
+- **Score blend**: the "Follow voice vs. score" slider mixes your voice with the *p / f / hairpins* written in the MusicXML.
+- **Rate limit**: no jumps from pp to ff between two notes.
+- **Speaker bleed**: without headphones, "Measure room" learns how much piano reaches the mic and subtracts it.
+
+`static/js/pianist.js`: Salamander Grand Piano samples via Tone.js. It uses a look-ahead scheduler, so velocity is decided ~120 ms before each note. Chords are voiced (top note slightly louder), and softer playing also sounds darker (a low-pass filter follows velocity).
+
+Tip: **headphones** give the cleanest result.
+
+## Files
+
+```
+app.py          Flask server + job API
+library.py      saved scores (library/<id>/…), titles & composers
+layout.py       finds staves, systems and bars on the original pages
+video.py        makes the piano-accompaniment video (title card + score pages, ffmpeg)
+youtube.py      YouTube search + upload (OAuth)
+lyrics.py       read/write lyrics in MusicXML
+omr.py          image/PDF → MusicXML (CLI + module)
+static/         web app (index.html, style.css, js/*)
+static/samples/ sample voice+piano score
+static/selftest.html  quick parser / pitch / dynamics self-test
+```
+
+## Known limits / next steps
+
+- Repeats and D.S./coda aren't expanded: the score plays straight through.
+- Score following needs the vocal line to be roughly right. Fix big OMR mistakes in MuseScore first.
+- Only one verse of lyrics (verse 1) can be edited.

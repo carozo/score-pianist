@@ -1,0 +1,11 @@
+flask>=3.0
+pdf2image>=1.17   # needs poppler: brew install poppler
+Pillow>=10
+numpy>=1.24
+# videos need ffmpeg: brew install ffmpeg
+# YouTube (optional):
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.1
+# OMR engines (install at least one, or use Audiveris):
+# homr
+# oemer

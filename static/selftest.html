@@ -1,0 +1,24 @@
+<script type="module">
+import { parseMusicXML, valueAt, guessRoles, tempoAt } from "./js/musicxml.js";
+import { DynamicsEngine } from "./js/dynamics.js";
+import { Yin } from "./js/voice.js";
+const out = {};
+const s = parseMusicXML(await (await fetch("samples/sample.musicxml")).text());
+out.title = s.title; out.len = s.length; out.tempos = s.tempos; out.bars = s.measureStarts.map(m=>m.t);
+out.parts = s.parts.map(p => ({ name: p.name, n: p.notes.length, first: p.notes.slice(0,4).map(n=>[n.t,n.dur,n.midi,n.staff]), dyn: p.dynamics }));
+out.roles = guessRoles(s.parts);
+out.dynCurve = [0,8,16,20,24,28,31,32].map(t => +valueAt(s.parts[1].dynamics, t).toFixed(3));
+// YIN on 220 Hz with harmonics
+const sr=48000, y=new Yin(sr), buf=new Float32Array(2048);
+for (let i=0;i<buf.length;i++) buf[i]=0.3*Math.sin(2*Math.PI*220*i/sr)+0.1*Math.sin(2*Math.PI*440*i/sr);
+out.yin = y.detect(buf);
+for (let i=0;i<buf.length;i++) buf[i]=Math.random()-0.5; out.yinNoise = y.detect(buf);
+// Dynamics: singer goes soft → loud → silent
+const e = new DynamicsEngine(); e.headphones = true; const trace=[];
+let t=0;
+for (let k=0;k<400;k++){ t+=0.02; const db = k<100 ? -48 : k<250 ? -48 + (k-100)*0.2 : -120;
+  const r = e.update(t,0.02,{db, freq: k<250?220:0, clarity: k<250?0.9:0}, null, 0.32);
+  if (k%25==0) trace.push([k, r.singing, +r.voiceLevel.toFixed(2), +r.level.toFixed(2), r.name]); }
+out.trace = trace;
+document.body.textContent = JSON.stringify(out);
+</script>

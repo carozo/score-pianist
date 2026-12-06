@@ -1,0 +1,96 @@
+<!doctype html><meta charset="utf-8"><title>Follower self-test</title>
+<body style="font:13px monospace;white-space:pre">running…</body>
+<script type="module">
+// Simulated singers (operatic vibrato, scoops, rubato, jitter, speaker bleed, OMR errors) → follower → piano.
+import { parseMusicXML } from "./js/musicxml.js";
+import { ScoreFollower } from "./js/follower.js";
+let simT = 0;
+globalThis.Tone = { now: () => simT, start: async () => {} };
+const { Pianist } = await import("./js/pianist.js");
+const s = parseMusicXML(await (await fetch("samples/sample.musicxml")).text());
+const rep = (notes) => [0, 32, 64].flatMap((o) => notes.map((n) => ({ ...n, t: n.t + o })));
+const voice = rep(s.parts[0].notes), piano = rep(s.parts[1].notes);
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+function run(o) {
+  const { name, bpm = () => 80, holdIdx = -1, holdSec = 0, mode = "flow", octave = 0, skipIdx = -1,
+    vib = 0.9, bleed = false, guide = false, omrErrors = [], jitter = 0.06, fermataIdx = -1, slider = 1 } = o;
+  simT = 0; seed = 7;
+  const played = [];
+  const p = new Pianist();
+  p.wallClock = () => simT;
+  p.sampler = { triggerAttackRelease: (n, d, when) => played.push({ when, n }), releaseAll() {} };
+  p.tone = { frequency: { rampTo() {} } };
+  p.setScore(piano, s.tempos, guide ? voice : []); p.length = 96; p.tempoScale = slider;
+  const written = voice.map((n, i) => ({ ...n, midi: omrErrors.includes(i) ? n.midi + 2 : n.midi, fermata: i === fermataIdx }));
+  const f = new ScoreFollower(p); f.headphones = !bleed; f.setEvents(written, { piano }); f.setMode(mode);
+  const perf = []; let t = 1.0;
+  voice.forEach((n, i) => {
+    perf.push({ start: t + (i ? (rnd() - 0.5) * 2 * jitter : 0), midi: n.midi + octave, i, q: n.t });
+    t += n.dur * 60 / bpm(i / voice.length);
+    if (i === holdIdx) t += holdSec;
+  });
+  const end = t;
+  p.playing = true; p.seek(0); f.reset(0); p.lastTime = 0;
+  let bigErr = 0, frames = 0, maxErr = 0, behind = 0, waitFrames = 0;
+  const trueQ = (T) => { const k = perf.findLastIndex((x) => x.start <= T); if (k < 0) return 0; const a = perf[k], b = perf[k + 1];
+    return b ? a.q + (b.q - a.q) * Math.min(1, (T - a.start) / (b.start - a.start)) : a.q; };
+  for (simT = 0; simT < end + 1; simT += 0.02) {
+    const k = perf.findLastIndex((x) => x.start <= simT);
+    let frame = { db: -70, freq: 0, clarity: 0.1 }, voiced = false;
+    if (k >= 0 && simT < end && k !== skipIdx) {
+      const nt = perf[k], next = perf[k + 1];
+      const gap = next && next.start - simT < 0.04 + 0.04 * ((k * 7) % 3 === 0);
+      if (!gap) {
+        const age = simT - nt.start;
+        const scoop = age < 0.08 ? -1.5 * (1 - age / 0.08) : 0;
+        const v = vib * Math.sin(2 * Math.PI * 5.8 * simT) * Math.min(1, age / 0.3);
+        frame = { db: -28, freq: 440 * 2 ** ((nt.midi + v + scoop - 69) / 12), clarity: 0.9 }; voiced = true;
+      }
+    }
+    if (!voiced && bleed) { // the mic hears the piano when you're not singing
+      const last = played.filter((e) => e.when <= simT && e.when > simT - 0.8).at(-1);
+      if (last) { const m = Tone ? noteToMidi(last.n) : 0; frame = { db: -40, freq: 440 * 2 ** ((m - 69) / 12), clarity: 0.8 }; voiced = true; }
+    }
+    f.update(simT, frame, voiced, true);
+    if (p.playing) p._tick();
+    if (o.trace && Math.round(simT * 50) % 25 === 0) o.trace.push(`${simT.toFixed(2)} pos ${p.pos.toFixed(2)} true ${trueQ(simT).toFixed(2)} cap ${p.cap} st ${f.state} idx ${f.idx}`);
+    if (simT > perf[0].start + 0.5 && simT < end && !["waiting", "entrance"].includes(f.state)) {
+      const d = p.pos - trueQ(simT), e = Math.abs(d); frames++; if (e > 0.75) bigErr++; maxErr = Math.max(maxErr, e);
+      if (d < -0.5) behind++;
+    }
+    if (["waiting", "entrance"].includes(f.state)) waitFrames++;
+  }
+  if (o.trace) o.trace.push(...f.log);
+  // any written fermata the singer holds: nothing new from the piano until she finishes it
+  let fermViol = 0;
+  perf.forEach((x) => { if (!written[x.i]?.fermata) return; const fin = perf[x.i + 1] ? perf[x.i + 1].start - 0.05 : end;
+    const bad = played.filter((e) => e.when > x.start + 0.3 && e.when < fin - 0.1); if (bad.length) { fermViol++; o.trace?.push(`VIOL: singer on fermata ${x.start.toFixed(2)}–${fin.toFixed(2)}, piano played ${bad.map((b) => b.n + '@' + b.when.toFixed(2)).join(',')}`); } });
+  const jumps = f.log.filter((l) => /catches up/.test(l)).length;
+  const lost = f.log.filter((l) => /\(lost\)/.test(l)).length, gaveUp = f.log.filter((l) => /couldn't place/.test(l)).length;
+  return `${name.padEnd(40)} ${mode.padEnd(4)} matched ${String(f.idx + 1).padStart(2)}/${voice.length} | off>¾ ${(100 * bigErr / frames).toFixed(0).padStart(3)}% | piano behind you ${(100 * behind / frames).toFixed(0).padStart(2)}% | waited ${(waitFrames * 0.02).toFixed(1).padStart(4)}s | catch-ups ${jumps} | lost ${lost} | gave up ${gaveUp} | piano tempo ${Math.round(f.factor * 80 * slider)} | fermata violations ${fermViol} | piano notes played ${played.length - (guide ? voice.length : 0)}/${piano.length}`;
+}
+function noteToMidi(n) { const m = n.match(/^([A-G]#?)(-?\d)$/); return ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"].indexOf(m[1]) + 12 * (+m[2] + 1); }
+if (location.hash === "#ferm") { globalThis.LOGCAP = 999; const TR = []; const r = run({ name: "f", holdIdx: 25, holdSec: 3, fermataIdx: 25, trace: TR }); document.body.textContent = r + "\n" + TR.filter(l => !/^\d/.test(l) || (+l.split(" ")[0] > 17 && +l.split(" ")[0] < 25)).join("\n"); throw 0; }
+if (location.hash === "#dbg") { const TR = []; run({ name: "dbg", bpm: () => 80, trace: TR }); document.body.textContent = TR.join("\n"); throw 0; }
+const R = [
+  run({ name: "steady, written tempo (80)", bpm: () => 80 }),
+  run({ name: "slower singer 64, slider at 80 %", bpm: () => 64, slider: 0.8 }),
+  run({ name: "slower singer 64, slider left at 100 %", bpm: () => 64 }),
+  run({ name: "singer pushes 80 → 100", bpm: (x) => 80 + 20 * x }),
+  run({ name: "singer rushes 80 → 92 then back", bpm: (x) => 80 + 12 * Math.sin(Math.PI * x) }),
+  run({ name: "rubato (±12 % wave)", bpm: (x) => 80 * (1 + 0.12 * Math.sin(x * 12)) }),
+  run({ name: "hold note 7 +2.5 s", holdIdx: 6, holdSec: 2.5 }),
+  run({ name: "hold note 7 +2.5 s", holdIdx: 6, holdSec: 2.5, mode: "wait" }),
+  run({ name: "hold on written fermata", holdIdx: 6, holdSec: 2.5, fermataIdx: 6 }),
+  run({ name: "fermata on a long note, held +3 s", holdIdx: 25, holdSec: 3, fermataIdx: 25 }),
+  run({ name: "fermata mid-phrase, held +2 s", holdIdx: 40, holdSec: 2, fermataIdx: 40 }),
+  run({ name: "octave lower", octave: -12 }),
+  run({ name: "skips a note", skipIdx: 9 }),
+  run({ name: "speakers: piano bleeds into mic", bleed: true }),
+  run({ name: "speakers + practice guide on", bleed: true, guide: true }),
+  run({ name: "OMR got 3 vocal notes wrong", omrErrors: [4, 11, 30] }),
+  run({ name: "no vibrato, big jitter", vib: 0, jitter: 0.12 }),
+];
+document.body.textContent = R.join("\n");
+</script>
