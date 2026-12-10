@@ -7,12 +7,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/tone@15/build/Tone.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.2/build/opensheetmusicdisplay.min.js"></script>
+  <script src="vendor/Tone.js"></script>
+  <script src="vendor/opensheetmusicdisplay.min.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="mark">𝄞</span> Score Pianist</div>
+    <nav class="tabs"><a href="index.html" class="active">🎹 Pianist</a><a href="coloratura.html">🎶 Coloratura practice</a></nav>
     <div class="piece" id="pieceTitle">No score loaded</div>
     <div class="transport">
       <button id="btnPlay" class="primary" disabled title="Space">▶ Play</button>
@@ -29,15 +30,15 @@
         <h2><span class="n lib">♫</span> Library <span class="count" id="libCount"></span></h2>
         <input id="libSearch" class="search" type="search" placeholder="Search scores…" hidden />
         <ul id="libList" class="lib-list"><li class="muted small">No saved scores yet. Everything you upload is saved here.</li></ul>
-        <input id="replaceInput" type="file" accept=".musicxml,.xml,.mxl" hidden />
+        <input id="replaceInput" type="file" accept=".musicxml,.xml,.mxl,.mid,.midi" hidden />
       </section>
 
       <section>
         <h2><span class="n">1</span> Add a score</h2>
         <label class="drop" id="drop">
-          <input id="fileInput" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.webp,.musicxml,.xml,.mxl" />
+          <input id="fileInput" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.webp,.musicxml,.xml,.mxl,.mid,.midi,.kar" />
           <strong>Drop a PDF or photos of the score</strong>
-          <span>or MusicXML / .mxl · several images = pages in order</span>
+          <span>or MusicXML / .mxl / MIDI · several images = pages in order · MIDI + PDF together: notes from the MIDI, pages from the PDF</span>
         </label>
         <div class="row">
           <select id="engine">

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coloratura practice · Score Pianist</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="vendor/Tone.js"></script>
+  <script src="vendor/opensheetmusicdisplay.min.js"></script>
+</head>
+<body class="colo">
+  <header class="topbar">
+    <div class="brand"><span class="mark">𝄞</span> Score Pianist</div>
+    <nav class="tabs"><a href="index.html">🎹 Pianist</a><a href="coloratura.html" class="active">🎶 Coloratura practice</a></nav>
+    <div class="piece" id="pieceTitle"></div>
+    <div class="transport">
+      <button id="btnPlay" class="primary" disabled>▶ Practice</button>
+      <button id="btnStop" disabled>■</button>
+      <label class="mini" title="Base tempo; the practice tempos (50 %, 75 %…) are relative to it">Base tempo
+        <input id="tempo" type="range" min="40" max="160" value="100" /> <span id="tempoVal">100%</span></label>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="panel">
+      <section>
+        <h2><span class="n">1</span> Score</h2>
+        <select id="scoreSelect"><option value="">Choose a score from your library…</option></select>
+        <p class="muted small" id="scoreHint">Scores you add in the Pianist tab show up here.</p>
+        <div class="seg" id="modeSeg">
+          <button data-mode="edit" class="on">✎ Mark passages</button>
+          <button data-mode="practice">▶ Practice</button>
+        </div>
+      </section>
+
+      <section>
+        <h2><span class="n">2</span> Passages <span class="count" id="passCount"></span></h2>
+        <p class="muted small" id="passHint">In <b>Mark passages</b>, click and drag across the vocal line to mark a coloratura passage.</p>
+        <ol class="pass-list" id="passList"></ol>
+      </section>
+
+      <section>
+        <h2><span class="n">3</span> Practice settings <span class="count">all passages</span></h2>
+        <div class="settings" id="globalSettings"></div>
+        <p class="muted small">Every tempo is done with every option you tick: e.g. VOCALIZE at 50 %, 75 %, 90 %, 100 %, then the vowels at 50 %, 75 %… The slowest tempo is sung once, the next twice, then 3 times (up to the number you choose). A passage can have its own settings (⚙ in its card).</p>
+        <button id="btnPracticeAll" class="wide primary-soft" disabled>▶ Practice all passages</button>
+      </section>
+
+      <section>
+        <h2><span class="n">4</span> Video</h2>
+        <p class="muted small">A video of the whole practice: title card, then each step with its count-in and the vocal line (sung by the choir, no piano), with the vowels over the notes.</p>
+        <label class="check"><input type="radio" name="vidWhich" value="all" checked /> All passages</label>
+        <label class="check"><input type="radio" name="vidWhich" value="selected" /> Only the selected passage</label>
+        <button id="btnVideo" class="wide primary-soft" disabled>🎬 Make practice video</button>
+        <progress id="vidProgress" max="1" value="0" hidden></progress>
+        <div id="vidStatus" class="muted small"></div>
+        <div id="vidPreview" hidden>
+          <video id="vidPlayer" controls preload="metadata"></video>
+          <div class="row"><a id="vidDownload" class="small-link">⤓ Download video</a><span id="vidInfo" class="muted small"></span></div>
+          <label>YouTube title <input id="ytTitle" class="text" /></label>
+          <div class="row">
+            <select id="ytPrivacy">
+              <option value="unlisted">Unlisted (only people with the link)</option>
+              <option value="private">Private (only you)</option>
+              <option value="public">Public</option>
+            </select>
+            <button id="btnUpload" disabled>⬆ Upload</button>
+          </div>
+          <div id="ytState" class="muted small"></div>
+          <div id="ytUploaded" class="small"></div>
+        </div>
+      </section>
+    </aside>
+
+    <main class="stage">
+      <div class="colo-bar" id="coloBar">
+        <div class="step-label" id="stepLabel">Choose a score to start.</div>
+        <div class="step-sub muted small" id="stepSub"></div>
+        <div class="big-vowel" id="bigVowel" hidden></div>
+        <div class="count-in" id="countIn" hidden></div>
+      </div>
+      <div class="scorewrap" id="scoreWrap">
+        <div class="paper" id="paper">
+          <div id="osmd"></div>
+          <div id="overlay" class="overlay"></div>
+          <div class="empty" id="empty"><div class="clef">𝄞</div><p>Choose a score from your library.</p></div>
+        </div>
+      </div>
+      <ol class="step-strip" id="stepStrip" hidden></ol>
+    </main>
+  </div>
+
+  <script type="module" src="js/coloratura.js"></script>
+</body>
+</html>

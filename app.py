@@ -53,12 +53,13 @@ import library
 import lyrics
 import omr
 import video
+import coloratura_video
 import youtube
 
 ROOT = Path(__file__).parent
 JOBS_DIR = ROOT / "jobs"
 JOBS_DIR.mkdir(exist_ok=True)
-ALLOWED = omr.IMAGE_EXT | omr.PDF_EXT | omr.XML_EXT | omr.MXL_EXT
+ALLOWED = omr.IMAGE_EXT | omr.PDF_EXT | omr.XML_EXT | omr.MXL_EXT | omr.MIDI_EXT
 
 app = Flask(__name__, static_folder=str(ROOT / "static"), static_url_path="")
 app.config["MAX_CONTENT_LENGTH"] = 300 * 1024 * 1024
@@ -81,7 +82,9 @@ def _worker(job_id: str, files: list[Path], engine: str) -> None:
     try:
         xml = omr.process(files, engine=engine, log=log, work_dir=JOBS_DIR / job_id / "work")
         (JOBS_DIR / job_id / "score.musicxml").write_text(xml, encoding="utf-8")
-        meta = library.create(xml, files, None if all(f.suffix.lower() in omr.XML_EXT | omr.MXL_EXT for f in files) else engine)
+        score_only = omr.XML_EXT | omr.MXL_EXT | omr.MIDI_EXT
+        from_midi = any(f.suffix.lower() in omr.MIDI_EXT for f in files)
+        meta = library.create(xml, files, None if from_midi or all(f.suffix.lower() in score_only for f in files) else engine)
         job["score_id"] = meta["id"]
         log(f"Saved to library as “{meta['title']}”.")
         log(f"Done in {time.time() - t0:.1f}s.")
@@ -190,8 +193,14 @@ def scores_replace(sid: str):
         tmp.unlink(missing_ok=True)
     elif ext in omr.XML_EXT:
         xml = f.read().decode("utf-8")
+    elif ext in omr.MIDI_EXT:
+        import midi
+        try:
+            xml = midi.to_musicxml(f.read(), library.get(sid)["title"])
+        except ValueError as e:
+            abort(400, str(e))
     else:
-        abort(400, "upload a .musicxml, .xml or .mxl file")
+        abort(400, "upload a .musicxml, .xml, .mxl or MIDI file")
     return jsonify(_lib(library.replace_musicxml, sid, xml))
 
 
@@ -443,23 +452,78 @@ def yt_search():
         abort(502, str(e)[:300])
 
 
+@app.post("/api/scores/<sid>/coloratura/video")
+def colo_video_make(sid: str):
+    meta = _lib(library.get, sid)
+    audio = request.files.get("audio")
+    if not audio:
+        abort(400, "no audio")
+    if not video.ffmpeg_bin():
+        abort(400, "ffmpeg isn't installed. On a Mac: brew install ffmpeg")
+    plan = json.loads(request.form["plan"])
+    work_dir = library.path(sid, "coloratura_cache")
+    work_dir.mkdir(exist_ok=True)
+    wav = work_dir / "practice.wav"
+    audio.save(wav)
+    images = {}
+    for f in request.files.getlist("images"):
+        pid = Path(f.filename or "").stem
+        if pid in plan.get("passages", {}) and pid.replace("-", "").isalnum():
+            images[pid] = work_dir / f"{pid}.png"
+            f.save(images[pid])
+    missing = [p for p in plan.get("passages", {}) if p not in images]
+    if missing:
+        abort(400, "missing passage pictures")
+    which = request.form.get("which", "all")
+    names = [v.get("name", "") for v in plan["passages"].values()]
+    label = "All passages" if which == "all" else (names[0] if names else "Passage")
+    out = library.path(sid, "coloratura.mp4")
+
+    def work(log, prog):
+        res = coloratura_video.make_video(plan, images, wav, meta["title"], meta.get("composer", ""), out,
+                                          log=log, progress=prog)
+        library.update(sid, {"coloraturaVideo": {**res, "created": time.time(), "label": label,
+                                                 "steps": len(plan["steps"])}}, bump=False)
+        return res
+
+    return jsonify({"task": _task("coloratura-video", work)})
+
+
+@app.get("/api/scores/<sid>/coloratura/video")
+def colo_video_get(sid: str):
+    p = _lib(library.path, sid, "coloratura.mp4")
+    if not p.exists():
+        abort(404)
+    return send_file(p, mimetype="video/mp4", conditional=True)
+
+
 @app.post("/api/scores/<sid>/youtube")
 def yt_upload(sid: str):
     meta = _lib(library.get, sid)
-    mp4 = library.path(sid, "video.mp4")
+    body = request.get_json(force=True) or {}
+    colo = body.get("file") == "coloratura"
+    mp4 = library.path(sid, "coloratura.mp4" if colo else "video.mp4")
     if not mp4.exists():
         abort(400, "Make the video first")
-    body = request.get_json(force=True) or {}
     title = body.get("title") or meta["title"]
     description = body.get("description", "")
     privacy = body.get("privacy", "unlisted")
     tags = [t for t in [meta["title"], meta.get("composer", ""), "piano accompaniment", "karaoke", "accompaniment",
                         "base de piano", "piano", "sheet music", "score"] if t]
+    if colo:
+        tags = [t for t in [meta["title"], meta.get("composer", ""), "coloratura", "vocal practice", "vocalise",
+                            "slow practice", "singing exercise", "sheet music"] if t]
+    thumb = library.path(sid, "coloratura_thumbnail.jpg" if colo else "thumbnail.jpg")
 
     def work(log, prog):
         log(f"Uploading “{title}” ({privacy})…")
-        res = youtube.upload(mp4, title, description, tags, privacy, library.path(sid, "thumbnail.jpg"), prog)
-        library.update(sid, {"youtube": {**res, "uploaded": time.time(), "title": title}}, bump=False)
+        res = youtube.upload(mp4, title, description, tags, privacy, thumb, prog)
+        info = {**res, "uploaded": time.time(), "title": title, "privacy": privacy}
+        if colo:
+            cv = (library.get(sid).get("coloraturaVideo") or {})
+            library.update(sid, {"coloraturaVideo": {**cv, "youtube": info}}, bump=False)
+        else:
+            library.update(sid, {"youtube": info}, bump=False)
         log(f"Uploaded: {res['url']}")
         return res
 

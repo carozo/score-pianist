@@ -35,7 +35,7 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
     const words = [];    // text directions: rit., a tempo, colla voce…
     const fermatas = []; // {t, dur, rest} — fermatas on notes and rests
     const openTies = new Map(); // key midi+staff → note
-    let divisions = 1, tsLen = null;
+    let divisions = 1, tsLen = null, tsBeats = null, tsType = null, maxStaff = 1;
     let mStart = 0;
     const grid = []; // {start, len, ts, implicit, number}
 
@@ -49,6 +49,7 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
             if (tm && txt(tm, "beats")) {
               const beats = txt(tm, "beats").split("+").reduce((a, b) => a + (parseFloat(b) || 0), 0);
               tsLen = (beats * 4) / (parseFloat(txt(tm, "beat-type", "4")) || 4);
+              tsBeats = beats; tsType = parseFloat(txt(tm, "beat-type", "4")) || 4;
             }
             break;
           }
@@ -105,8 +106,12 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
             }
             const nt = kid(el, "notations");
             const art = nt && kid(nt, "articulations");
+            const lyr = kid(el, "lyric");
             const n = { t: mStart + start, dur, midi, staff, voice: txt(el, "voice", "1"), part: id, fermata: !!(nt && kid(nt, "fermata")),
-              breath: !!(art && (kid(art, "breath-mark") || kid(art, "caesura"))) };
+              breath: !!(art && (kid(art, "breath-mark") || kid(art, "caesura"))),
+              mi: grid.length, off: start, // bar index and position in the bar as written (to find the note on the rendered score)
+              lyric: lyr && txt(lyr, "text") ? { text: txt(lyr, "text"), syllabic: txt(lyr, "syllabic", "single"), extend: !!kid(lyr, "extend") } : null };
+            maxStaff = Math.max(maxStaff, staff);
             notes.push(n);
             if (ties.includes("start")) openTies.set(key, n);
             break;
@@ -114,10 +119,10 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
         }
       }
       const len = Math.max(maxCur, cur);
-      grid.push({ start: mStart, len, ts: tsLen, implicit: m.getAttribute("implicit") === "yes", number: m.getAttribute("number") });
+      grid.push({ start: mStart, len, ts: tsLen, tsBeats, tsType, implicit: m.getAttribute("implicit") === "yes", number: m.getAttribute("number") });
       mStart += len;
     }
-    raw.push({ grid, notes, dynMarks, words, fermatas });
+    raw.push({ grid, notes, dynMarks, words, fermatas, staves: maxStaff });
     parts.push({ id, name: names[id] || id });
   });
 
@@ -153,6 +158,8 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
   const measureStarts = canon.map((len, i) => ({
     number: raw[0]?.grid[i]?.number ?? String(i + 1), t: canonStart[i], len,
     ts: raw.map((r) => r.grid[i]?.ts).find(Boolean) || null,
+    tsBeats: raw.map((r) => r.grid[i]?.tsBeats).find(Boolean) || null,
+    tsType: raw.map((r) => r.grid[i]?.tsType).find(Boolean) || null,
   }));
 
   const mapper = (grid) => (t, isEnd = false) => {
@@ -170,6 +177,7 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
     const remap = (x) => { const a = map(x.t), b = x.dur != null ? map(x.t + x.dur, true) : a; return { ...x, t: a, ...(x.dur != null ? { dur: Math.max(1e-3, b - a) } : {}) }; };
     const notes = r.notes.map(remap).sort((a, b) => a.t - b.t || a.midi - b.midi);
     Object.assign(parts[pi], {
+      staves: r.staves,
       notes, dynamics: resolveDynamics(r.dynMarks.map((d) => ({ ...d, t: map(d.t) }))),
       words: r.words.map((w) => ({ ...w, t: map(w.t) })), fermatas: r.fermatas.map(remap), length,
     });

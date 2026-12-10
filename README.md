@@ -32,6 +32,12 @@ python omr.py p1.jpg p2.jpg --engine homr -o song.musicxml
 
 OMR is never perfect. If notes come out wrong, open the downloaded MusicXML in MuseScore, fix it, and upload it again.
 
+## MIDI files
+
+You can upload a MIDI file (.mid/.midi/.kar) instead of a PDF. Each track becomes a part, and drums are skipped. Bars come from the MIDI's time signatures, and lyrics stored in the file are attached to their notes. A track named Voice/Soprano/etc. (or one that has lyrics) is treated as the singer. A piano track covering both clefs gets two staves, split at middle C.
+- **MIDI + PDF together:** the notes come from the MIDI and the PDF pages are kept for the video.
+- **For a score already in the library:** use ⟳ *Replace notes (MusicXML or MIDI)…* in its menu. The PDF stays, and the old notes are saved in `versions/`.
+
 ## Library
 
 Every score you upload is saved automatically in `library/`. Each score has its own folder with the MusicXML, the original PDF/photos, and earlier versions. The **Library** panel lets you:
@@ -116,6 +122,22 @@ Some songs have no piano-only video on YouTube. For those:
 
 Before you upload, check the score edition's copyright. Old music is public domain, but a modern engraving or edition may not be (IMSLP scans are usually safe).
 
+## Coloratura practice (second tab)
+
+Open **🎶 Coloratura practice** at the top. It uses the scores already in your library.
+
+1. **Mark passages**: on the digital score, click and drag along the vocal line to mark a passage. Mark as many as you like. Click a passage to select it, rename it in its card, or delete it with ×.
+2. **Lyrics (optional)**: if the score has lyrics, they're used. You can also type your own in the passage card: `glo*12 ri a` holds “glo” over 12 notes, and `_` holds the previous syllable for one more note. The card shows the vowel for each note (e.g. `O×12 I A×8`).
+3. **Settings** apply to every passage. A passage can have its own settings instead (⚙ in its card).
+   - Tempos: 50 %, 75 %, 90 %, normal.
+   - **VOCALIZE (A or O)**.
+   - **Just the vowels** and **Full lyrics** (only for passages with lyrics).
+   - Repeats, which build up: the slowest tempo once, the next twice, then 3 times (the cap, adjustable). Also count-in and the melody (choir). There's no piano in this tab, only the vocal line.
+   
+   Every tempo is practised with every option you tick, slow to fast.
+4. **Practice** plays the steps one after another, each with a count-in. The vowel you're singing appears in bright red over the note, with the upcoming vowels shown faintly. A big blue vowel at the top changes as you go. Click any step in the strip at the bottom to jump to it.
+5. **Video**: makes an MP4 of the whole practice (or one passage) in a blue colour scheme, so it never looks like the accompaniment videos. It has the same red and blue vowels, and only the vocal line plays. You can download it or upload it to YouTube, using the connection you set up in the Pianist tab.
+
 ## How the pianist listens
 
 `static/js/voice.js`: mic, then an 80 Hz high-pass filter, then RMS loudness (dBFS) and YIN pitch/clarity. Auto-gain and noise suppression are turned **off**, because they would flatten your dynamics.
@@ -141,10 +163,12 @@ app.py          Flask server + job API
 library.py      saved scores (library/<id>/…), titles & composers
 layout.py       finds staves, systems and bars on the original pages
 video.py        makes the piano-accompaniment video (title card + score pages, ffmpeg)
+coloratura_video.py  makes the coloratura-practice video
 youtube.py      YouTube search + upload (OAuth)
 lyrics.py       read/write lyrics in MusicXML
 omr.py          image/PDF → MusicXML (CLI + module)
-static/         web app (index.html, style.css, js/*; js/choir.js is the practice-guide choir)
+midi.py         MIDI → MusicXML (no extra libraries)
+static/         web app (index.html = Pianist, coloratura.html = Coloratura practice; js/practice.js = practice plan & sound; vendor/ = Tone.js + OSMD)
 static/samples/ sample voice+piano score
 static/selftest.html  quick parser / pitch / dynamics self-test
 ```

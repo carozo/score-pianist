@@ -182,7 +182,7 @@ def sources(score_id: str) -> list[Path]:
     d = _dir(score_id) / "original"
     meta = json.loads((_dir(score_id) / "meta.json").read_text(encoding="utf-8"))
     return [d / n for n in meta.get("sources", []) if (d / n).exists() and (d / n).suffix.lower() != ".musicxml"
-            and (d / n).suffix.lower() not in (".xml", ".mxl")]
+            and (d / n).suffix.lower() not in (".xml", ".mxl", ".mid", ".midi", ".kar")]
 
 
 def staves_per_system(score_id: str) -> int:
@@ -208,7 +208,7 @@ def update(score_id: str, patch: dict, bump: bool = True) -> dict:
             meta["title"] = str(patch["title"]).strip()[:200]
         if "composer" in patch:
             meta["composer"] = str(patch["composer"] or "").strip()[:200]
-        for k in ("video", "youtube"):
+        for k in ("video", "youtube", "coloratura", "coloraturaVideo"):
             if k in patch:
                 meta[k] = patch[k]
         if isinstance(patch.get("settings"), dict):

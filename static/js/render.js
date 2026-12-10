@@ -107,7 +107,7 @@ function mix(a, b) {
   return out;
 }
 
-function toWav(ab) {
+export function toWav(ab) {
   const ch = Math.min(2, ab.numberOfChannels), len = ab.length, sr = ab.sampleRate;
   const data = new DataView(new ArrayBuffer(44 + len * ch * 2));
   const w = (o, s) => [...s].forEach((c, i) => data.setUint8(o + i, c.charCodeAt(0)));

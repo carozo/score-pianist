@@ -32,6 +32,7 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 XML_EXT = {".musicxml", ".xml"}
 MXL_EXT = {".mxl"}
 PDF_EXT = {".pdf"}
+MIDI_EXT = {".mid", ".midi", ".kar"}
 
 Log = Callable[[str], None]
 
@@ -204,12 +205,201 @@ def merge_musicxml(pages: list[str]) -> str:
             '"http://www.musicxml.org/dtds/partwise.dtd">\n' + body)
 
 
+# --------------------------------------------------------------------------- voice line read as its own system
+
+def _measure_len(m: ET.Element) -> int:
+    """Length of a measure in divisions (the furthest point any voice reaches)."""
+    pos = end = 0
+    for el in m:
+        if el.tag == "note":
+            if el.find("grace") is not None or el.find("chord") is not None:
+                continue
+            pos += int(el.findtext("duration") or 0)
+        elif el.tag == "backup":
+            pos -= int(el.findtext("duration") or 0)
+        elif el.tag == "forward":
+            pos += int(el.findtext("duration") or 0)
+        end = max(end, pos)
+    return end
+
+
+def _staves_used(m: ET.Element) -> set[str]:
+    return {n.findtext("staff") or "1" for n in m.findall("note")}
+
+
+def split_voice_systems(xml: str, log: Log = _default_log) -> str:
+    """Fix scores where a voice staff above the piano was read as a separate system.
+
+    In a song whose voice enters after a piano introduction, the first systems have 2 staves; homr then
+    reads the 1-staff voice line as its own system and writes its bars BEFORE the piano bars under it
+    (voice bars 15-20, then piano bars 21-26 for the same music). This puts every such voice line back
+    on top of its piano system, as a separate "Voice" part, with rests where the voice is silent.
+    Scores that don't look like that come back unchanged."""
+    root = _strip_ns(xml)
+    parts = root.findall("part")
+    if len(parts) != 1:
+        return xml
+    measures = parts[0].findall("measure")
+    # systems: a new one at <print new-system/> or at a page start (attributes with divisions)
+    systems: list[list[ET.Element]] = []
+    for i, m in enumerate(measures):
+        pr = m.find("print")
+        page = any(a.find("divisions") is not None for a in m.findall("attributes"))
+        if i == 0 or (pr is not None and (pr.get("new-system") == "yes" or pr.get("new-page") == "yes")) or page:
+            systems.append([])
+        systems[-1].append(m)
+    kinds = []
+    for sy in systems:
+        used = set().union(*(_staves_used(m) for m in sy))
+        kinds.append("one" if used <= {"1"} else "two")
+    # a 1-staff system followed by a 2-staff system = a voice line and its piano
+    pairs = {i: i + 1 for i in range(len(systems) - 1) if kinds[i] == "one" and kinds[i + 1] == "two"}
+    if not pairs or sum(kinds[i] == "two" for i in range(len(systems))) < 2:
+        return xml
+    voice_of = {v: k for k, v in pairs.items()}  # piano system → its voice system
+
+    divisions, time_attr, key_attr = 1, None, None
+    voice_div = None
+    piano_ms: list[ET.Element] = []
+    voice_ms: list[ET.Element] = []
+    pending: list[ET.Element] = []        # divisions/key/time met in a voice system, for the piano part
+    mismatched = 0
+
+    def track(m: ET.Element) -> None:
+        nonlocal divisions, time_attr, key_attr
+        for a in m.findall("attributes"):
+            if a.find("divisions") is not None:
+                divisions = int(a.findtext("divisions"))
+            if a.find("time") is not None:
+                time_attr = copy.deepcopy(a.find("time"))
+            if a.find("key") is not None:
+                key_attr = copy.deepcopy(a.find("key"))
+
+    def voice_measure(src: ET.Element | None, length: int, div: int) -> ET.Element:
+        nonlocal voice_div
+        vm = ET.Element("measure")
+        attrs = ET.SubElement(vm, "attributes")
+        if voice_div != div:
+            ET.SubElement(attrs, "divisions").text = str(div)
+            voice_div = div
+        if not voice_ms:
+            if key_attr is not None:
+                attrs.append(copy.deepcopy(key_attr))
+            if time_attr is not None:
+                attrs.append(copy.deepcopy(time_attr))
+            clef = ET.SubElement(attrs, "clef")
+            ET.SubElement(clef, "sign").text = "G"
+            ET.SubElement(clef, "line").text = "2"
+        if src is None:
+            n = ET.SubElement(vm, "note")
+            ET.SubElement(n, "rest", {"measure": "yes"})
+            ET.SubElement(n, "duration").text = str(max(1, length))
+            ET.SubElement(n, "voice").text = "1"
+        else:
+            for el in src:
+                if el.tag == "print":
+                    continue
+                if el.tag == "attributes":
+                    for c in list(el):
+                        if c.tag in ("staves", "part-symbol", "divisions"):
+                            el.remove(c)
+                        elif c.tag == "clef":
+                            if c.get("number") not in (None, "1"):
+                                el.remove(c)
+                            else:
+                                c.attrib.pop("number", None)
+                    if len(el):
+                        for c in el:
+                            if c.tag != "clef" or attrs.find("clef") is None:
+                                attrs.append(copy.deepcopy(c))
+                    continue
+                el2 = copy.deepcopy(el)
+                st = el2.find("staff")
+                if st is not None:
+                    el2.remove(st)
+                vm.append(el2)
+        if not len(attrs):
+            vm.remove(attrs)
+        return vm
+
+    for si, sy in enumerate(systems):
+        if si in pairs:            # a voice line: kept for the piano system after it
+            for m in sy:
+                track(m)
+                for a in m.findall("attributes"):
+                    keep = [copy.deepcopy(c) for c in a if c.tag in ("divisions", "key", "time")]
+                    if keep:
+                        pending.extend(keep)
+            continue
+        vsys = systems[voice_of[si]] if si in voice_of else None
+        vdivs = []
+        if vsys:
+            d = divisions
+            for m in vsys:  # the voice line's divisions (same page as its piano, normally the same)
+                for a in m.findall("attributes"):
+                    if a.find("divisions") is not None:
+                        d = int(a.findtext("divisions"))
+                vdivs.append(d)
+            if len(vsys) != len(sy):
+                mismatched += 1
+        for k, m in enumerate(sy):
+            if pending:
+                a = ET.Element("attributes")
+                for c in pending:
+                    if a.find(c.tag) is None:
+                        a.append(c)
+                m.insert(0, a)
+                pending = []
+            track(m)
+            pm = copy.deepcopy(m)
+            piano_ms.append(pm)
+            src = vsys[k] if vsys and k < len(vsys) else None
+            voice_ms.append(voice_measure(copy.deepcopy(src) if src is not None else None,
+                                          _measure_len(m), vdivs[k] if src is not None else divisions))
+
+    for i, (vm, pm) in enumerate(zip(voice_ms, piano_ms), 1):
+        vm.set("number", str(i))
+        pm.set("number", str(i))
+    # rebuild: part-list with Voice + Piano
+    plist = root.find("part-list")
+    old = plist.find("score-part")
+    vpart_def = ET.Element("score-part", {"id": "PV"})
+    ET.SubElement(vpart_def, "part-name").text = "Voice"
+    plist.insert(list(plist).index(old), vpart_def)
+    root.remove(parts[0])
+    vp = ET.Element("part", {"id": "PV"})
+    vp.extend(voice_ms)
+    pp = ET.Element("part", {"id": old.get("id")})
+    pp.extend(piano_ms)
+    root.append(vp)
+    root.append(pp)
+    log(f"The voice line had been read as separate systems: put {len(pairs)} voice line(s) back over the piano "
+        f"({len(piano_ms)} bars{f', {mismatched} line(s) with a different number of bars' if mismatched else ''}).")
+    body = ET.tostring(root, encoding="unicode")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
+            '"http://www.musicxml.org/dtds/partwise.dtd">\n' + body)
+
+
+def _title_from_name(p: Path) -> str:
+    stem = p.stem.split("-", 1)[1] if p.stem[:3].isdigit() and "-" in p.stem else p.stem
+    return stem.replace("_", " ").strip()
+
+
 # --------------------------------------------------------------------------- main entry
 
 def process(inputs: list[Path], engine: str = "auto", log: Log = _default_log,
             work_dir: Path | None = None) -> str:
     """Return MusicXML text for the given files (in page order)."""
     inputs = [Path(p) for p in inputs]
+    midis = [p for p in inputs if p.suffix.lower() in MIDI_EXT]
+    if midis:  # notes from the MIDI; any PDF/images uploaded with it are kept for the video
+        import midi
+        log(f"Reading the MIDI file {midis[0].name}…")
+        xml = midi.to_musicxml(midis[0].read_bytes(), _title_from_name(midis[0]))
+        if len(inputs) > 1:
+            log("The PDF/images you uploaded with it are kept as the pages for the video.")
+        return xml
     if len(inputs) == 1 and inputs[0].suffix.lower() in XML_EXT:
         log("Input is already MusicXML.")
         return inputs[0].read_text(encoding="utf-8")
@@ -254,7 +444,8 @@ def process(inputs: list[Path], engine: str = "auto", log: Log = _default_log,
                         log(f"Recognizing page {k}/{len(images)}…")
                         pages.append(ENGINES[name](img, work, log))
                 log(f"Merging {len(pages)} page(s).")
-                return merge_musicxml(pages)
+                merged = merge_musicxml(pages)
+                return split_voice_systems(merged, log) if name == "homr" else merged
             except Exception as e:  # try the next engine
                 last_err = e
                 log(f"{name} failed: {e}")

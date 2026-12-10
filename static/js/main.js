@@ -533,7 +533,7 @@ $("libList").addEventListener("click", (e) => {
     <button data-act="rename">✎ Rename</button>
     <a href="api/scores/${id}/musicxml" download="${escapeHtml(safe)}.musicxml">⤓ Download MusicXML</a>
     ${(meta.sources || []).map((n) => `<a href="api/scores/${id}/original/${encodeURIComponent(n)}" target="_blank">📄 Original: ${escapeHtml(n.length > 28 ? n.slice(0, 25) + "…" : n)}</a>`).join("")}
-    <button data-act="replace">⟳ Replace with corrected MusicXML…</button>
+    <button data-act="replace">⟳ Replace notes (MusicXML or MIDI)…</button>
     <hr /><button data-act="delete" class="danger">🗑 Delete</button>`;
   // fixed-position so the scrolling list doesn't clip it
   const r = e.target.closest(".more").getBoundingClientRect();
