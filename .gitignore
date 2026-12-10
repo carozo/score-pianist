@@ -6,3 +6,4 @@ library/
 client_secret.json
 youtube_token.json
 *.tmp.mp4
+.DS_Store

@@ -23,7 +23,10 @@ export class VoiceListener {
     this.analyser.fftSize = 2048;
     this.src.connect(this.hp).connect(this.analyser);
     this.buf = new Float32Array(this.analyser.fftSize);
-    this.yin = new Yin(this.ctx.sampleRate);
+    // pitch at half the sample rate: 4× less work on the main thread, still exact for the singing range
+    this.decim = this.ctx.sampleRate > 32000 ? 2 : 1;
+    this.small = new Float32Array(this.analyser.fftSize / this.decim);
+    this.yin = new Yin(this.ctx.sampleRate / this.decim);
   }
 
   stop() {
@@ -41,7 +44,13 @@ export class VoiceListener {
     for (let i = 0; i < this.buf.length; i++) sum += this.buf[i] * this.buf[i];
     const rms = Math.sqrt(sum / this.buf.length);
     const db = 20 * Math.log10(rms + 1e-9);
-    const { freq, clarity } = db > -65 ? this.yin.detect(this.buf) : { freq: 0, clarity: 0 };
+    let x = this.buf;
+    if (this.decim === 2) {
+      const s = this.small, b = this.buf;
+      for (let i = 0; i < s.length; i++) s[i] = 0.5 * (b[2 * i] + b[2 * i + 1]);
+      x = s;
+    }
+    const { freq, clarity } = db > -65 ? this.yin.detect(x) : { freq: 0, clarity: 0 };
     return { db, freq, clarity };
   }
 
@@ -62,7 +71,7 @@ export class Yin {
   }
 
   detect(x) {
-    const W = Math.min(x.length - this.tauMax - 1, 1024);
+    const W = Math.min(x.length - this.tauMax - 1, 512);
     if (W < 64) return { freq: 0, clarity: 0 };
     const d = this.d;
     d[0] = 1;

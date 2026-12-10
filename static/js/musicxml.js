@@ -24,9 +24,9 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
   const pl = kid(root, "part-list");
   if (pl) for (const sp of kids(pl, "score-part")) names[sp.getAttribute("id")] = txt(sp, "part-name", sp.getAttribute("id"));
 
-  const tempos = [];
-  const measureStarts = []; // from the first part
+  const tempos = [];    // raw times, tagged with the part they came from
   const parts = [];
+  const raw = [];       // per part: its own measure grid, to be lined up afterwards
 
   kids(root, "part").forEach((partEl, partIndex) => {
     const id = partEl.getAttribute("id");
@@ -35,21 +35,27 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
     const words = [];    // text directions: rit., a tempo, colla voce…
     const fermatas = []; // {t, dur, rest} — fermatas on notes and rests
     const openTies = new Map(); // key midi+staff → note
-    let divisions = 1;
+    let divisions = 1, tsLen = null;
     let mStart = 0;
+    const grid = []; // {start, len, ts, implicit, number}
 
     for (const m of kids(partEl, "measure")) {
-      if (partIndex === 0) measureStarts.push({ number: m.getAttribute("number"), t: mStart });
       let cur = 0, maxCur = 0, lastStart = 0;
       for (const el of m.children) {
         switch (el.localName) {
           case "attributes": {
-            const d = txt(el, "divisions"); if (d) divisions = parseFloat(d) || 1; break;
+            const d = txt(el, "divisions"); if (d) divisions = parseFloat(d) || 1;
+            const tm = kid(el, "time");
+            if (tm && txt(tm, "beats")) {
+              const beats = txt(tm, "beats").split("+").reduce((a, b) => a + (parseFloat(b) || 0), 0);
+              tsLen = (beats * 4) / (parseFloat(txt(tm, "beat-type", "4")) || 4);
+            }
+            break;
           }
           case "backup": cur -= parseFloat(txt(el, "duration", "0")) / divisions; break;
           case "forward": cur += parseFloat(txt(el, "duration", "0")) / divisions; maxCur = Math.max(maxCur, cur); break;
           case "sound": {
-            const tp = el.getAttribute("tempo"); if (tp) tempos.push({ t: mStart + cur, bpm: parseFloat(tp) }); break;
+            const tp = el.getAttribute("tempo"); if (tp) tempos.push({ t: mStart + cur, bpm: parseFloat(tp), part: partIndex }); break;
           }
           case "direction": {
             const off = parseFloat(txt(el, "offset", "0")) / divisions;
@@ -65,12 +71,12 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
                 const pm = parseFloat(txt(met, "per-minute", ""));
                 const unit = txt(met, "beat-unit", "quarter");
                 const mult = { half: 2, quarter: 1, eighth: 0.5, whole: 4 }[unit] || 1;
-                if (pm) tempos.push({ t, bpm: pm * mult * (kid(met, "beat-unit-dot") ? 1.5 : 1) });
+                if (pm) tempos.push({ t, bpm: pm * mult * (kid(met, "beat-unit-dot") ? 1.5 : 1), part: partIndex });
               }
             }
             const snd = kid(el, "sound");
             if (snd) {
-              if (snd.getAttribute("tempo")) tempos.push({ t, bpm: parseFloat(snd.getAttribute("tempo")) });
+              if (snd.getAttribute("tempo")) tempos.push({ t, bpm: parseFloat(snd.getAttribute("tempo")), part: partIndex });
               const sd = snd.getAttribute("dynamics");
               if (sd && !dynMarks.some((d) => d.t === t && d.v != null)) dynMarks.push({ t, v: Math.min(1, parseFloat(sd) / 127) });
             }
@@ -107,15 +113,69 @@ export function parseMusicXML(xmlText, DOMParserImpl = globalThis.DOMParser) {
           }
         }
       }
-      mStart += Math.max(maxCur, cur);
+      const len = Math.max(maxCur, cur);
+      grid.push({ start: mStart, len, ts: tsLen, implicit: m.getAttribute("implicit") === "yes", number: m.getAttribute("number") });
+      mStart += len;
     }
-    notes.sort((a, b) => a.t - b.t || a.midi - b.midi);
-    parts.push({ id, name: names[id] || id, notes, dynamics: resolveDynamics(dynMarks), words, fermatas, length: mStart });
+    raw.push({ grid, notes, dynMarks, words, fermatas });
+    parts.push({ id, name: names[id] || id });
   });
 
-  tempos.sort((a, b) => a.t - b.t);
-  const length = Math.max(0, ...parts.map((p) => p.length));
-  return { title, parts, tempos: tempos.length ? dedupe(tempos) : [{ t: 0, bpm: 90 }], measureStarts, length };
+  // ---- Put every part on ONE shared grid of bars. Score recognition often gets a bar's length wrong
+  // (a misread duration gives a 3¼- or 4-beat bar in 3/4). Timing parts separately makes them drift apart,
+  // and letting the longest part win makes the piano stop for the extra beats. So:
+  //   • a bar lasts what the time signature says; a part that came out longer is fitted back into it
+  //     (the pulse stays steady), a part that came out shorter just ends early;
+  //   • except when EVERY part is a whole multiple of the time signature (6 beats in 3/4): a missed barline
+  //     affects all staves, so that's two printed bars merged into one and it keeps its full length.
+  //     (One part alone at 2× is usually a chord read as notes one after the other: an error.)
+  //   • pickup bars, short last bars and scores without a time signature use their real length.
+  const nBars = Math.max(0, ...raw.map((r) => r.grid.length));
+  const canon = [];
+  for (let i = 0; i < nBars; i++) {
+    const g = raw.map((r) => r.grid[i]).filter(Boolean);
+    const ts = g.find((x) => x.ts)?.ts;
+    const longest = Math.max(0, ...g.map((x) => x.len));
+    let len;
+    if (!ts) len = longest > 1e-6 ? longest : 4;
+    else {
+      const k = Math.round(longest / ts);
+      const merged = k >= 2 && g.every((x) => Math.abs(x.len - k * ts) < 0.05);
+      if (merged) len = longest;
+      else if (longest < ts - 1e-6 && (i === 0 || i === nBars - 1 || g.some((x) => x.implicit))) len = longest || ts; // pickup / short ending
+      else len = ts;
+    }
+    canon.push(len);
+  }
+  const canonStart = [];
+  canon.reduce((acc, len, i) => (canonStart[i] = acc) + len, 0);
+  const length = canon.reduce((a, b) => a + b, 0);
+  const measureStarts = canon.map((len, i) => ({
+    number: raw[0]?.grid[i]?.number ?? String(i + 1), t: canonStart[i], len,
+    ts: raw.map((r) => r.grid[i]?.ts).find(Boolean) || null,
+  }));
+
+  const mapper = (grid) => (t, isEnd = false) => {
+    if (!grid.length) return t;
+    // an end time belongs to the bar it closes, a start time to the bar it opens
+    let i = grid.findIndex((g) => (isEnd ? t <= g.start + g.len + 1e-9 : t < g.start + g.len - 1e-9));
+    if (i < 0) i = grid.length - 1;
+    const g = grid[i];
+    if (i >= canon.length) return length + (t - g.start);
+    const scale = g.len > canon[i] + 1e-6 ? canon[i] / g.len : 1; // squeeze an over-long bar
+    return canonStart[i] + Math.min(canon[i], (t - g.start) * scale);
+  };
+  raw.forEach((r, pi) => {
+    const map = mapper(r.grid);
+    const remap = (x) => { const a = map(x.t), b = x.dur != null ? map(x.t + x.dur, true) : a; return { ...x, t: a, ...(x.dur != null ? { dur: Math.max(1e-3, b - a) } : {}) }; };
+    const notes = r.notes.map(remap).sort((a, b) => a.t - b.t || a.midi - b.midi);
+    Object.assign(parts[pi], {
+      notes, dynamics: resolveDynamics(r.dynMarks.map((d) => ({ ...d, t: map(d.t) }))),
+      words: r.words.map((w) => ({ ...w, t: map(w.t) })), fermatas: r.fermatas.map(remap), length,
+    });
+  });
+  const tmp = tempos.map((x) => ({ t: mapper(raw[x.part]?.grid || [])(x.t), bpm: x.bpm })).sort((a, b) => a.t - b.t);
+  return { title, parts, tempos: tmp.length ? dedupe(tmp) : [{ t: 0, bpm: 90 }], measureStarts, length };
 }
 
 function dedupe(tempos) {

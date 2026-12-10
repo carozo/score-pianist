@@ -56,7 +56,7 @@
       <section>
         <h2><span class="n">2</span> Parts</h2>
         <div id="parts" class="parts"><em class="muted">Load a score to choose who plays what.</em></div>
-        <label class="check"><input type="checkbox" id="guide" /> Play the vocal line softly (practice guide)</label>
+        <label class="check"><input type="checkbox" id="guide" /> Sing the vocal line softly with a choir (practice guide)</label>
         <button id="btnLyrics" class="ghost wide" disabled title="Open a score from the library to edit its lyrics">✎ Lyrics…</button>
       </section>
 
@@ -106,6 +106,7 @@
           <label>Composer <input id="vidComposer" class="text" placeholder="e.g. Vincenzo Bellini" /></label>
           <button id="btnFindVideo" class="ghost wide">🔎 Is there a piano-only video already?</button>
           <div id="ytResults" class="yt-results"></div>
+          <label class="check"><input type="checkbox" id="vidWithVoice" /> Include the melody (choir) in the video</label>
           <button id="btnMakeVideo" class="wide primary-soft">🎬 Make a video of the piano part</button>
           <p class="muted small">The piano plays as written (at the Tempo slider's speed), over your original score pages, so the lyrics are shown.</p>
           <progress id="vidProgress" max="1" value="0" hidden></progress>
@@ -113,6 +114,8 @@
           <div id="vidPreview" hidden>
             <video id="vidPlayer" controls preload="metadata"></video>
             <div class="row"><a id="vidDownload" class="small-link">⤓ Download video</a><span id="vidInfo" class="muted small"></span></div>
+            <p class="stale" id="vidStale" hidden>⚠ This video's music was recorded with an older version of the app. Click <b>🎬 Make a video</b> to record it again (your crops are kept).</p>
+            <button id="btnSync" class="ghost wide">🕒 Adjust page turns…</button>
             <label>YouTube title <input id="ytTitle" class="text" /></label>
             <div class="row">
               <select id="ytPrivacy">
@@ -189,6 +192,54 @@
         <span class="lyr-count" id="lyrCount"></span>
         <button id="lyrCancel" class="ghost">Cancel</button>
         <button id="lyrSave" class="primary">Save lyrics</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="syncModal" hidden>
+    <div class="dialog wide-dialog">
+      <h3>Fix the timing</h3>
+      <p class="muted small">Play the recording and watch the highlighted bar (this highlight only appears here, not in the video). Where it's off, put the cursor on that bar and press
+        <b>Tap bars</b>, then press <b>Space</b> on every downbeat (the start of each bar). Bars you tap get your timing, and later bars move along with them.
+        Page turns follow the bars automatically.</p>
+      <div class="sync-stage" id="syncStage"><img id="syncView" alt="" /><div id="syncBox"></div>
+        <div class="tap-badge" id="tapBadge" hidden>TAPPING: press Space on each downbeat · Esc to stop</div></div>
+      <audio id="syncAudio" controls preload="auto"></audio>
+      <div class="row sync-tools">
+        <button id="barPrev" class="ghost" title="Previous bar">◀</button>
+        <span class="bar-label" id="barLabel">Bar –</span>
+        <button id="barNext" class="ghost" title="Next bar">▶</button>
+        <button class="ghost" data-nudge="-0.5">−0.5 s</button><button class="ghost" data-nudge="-0.1">−0.1</button>
+        <button class="ghost" data-nudge="0.1">+0.1</button><button class="ghost" data-nudge="0.5">+0.5 s</button>
+        <button id="barPlay" class="ghost" title="Listen from just before this bar">▶ Listen here</button>
+        <button id="btnTapBars" class="primary">● Tap bars from here</button>
+      </div>
+      <div class="row sync-tools">
+        <button id="btnShiftMinus" class="ghost" title="Everything 0.5 s earlier">All −0.5 s</button>
+        <button id="btnShiftPlus" class="ghost" title="Everything 0.5 s later">All +0.5 s</button>
+        <button id="btnSyncReset" class="ghost">Back to automatic</button>
+      </div>
+      <details class="pages-adv" open><summary>Page views: crop them, or set page turns yourself</summary>
+        <ol class="sync-list" id="syncList"></ol>
+      </details>
+      <div class="crop-tool" id="cropTool" hidden>
+        <div class="crop-head"><b id="cropTitle">Crop</b>
+          <span class="muted small">Drag the edges or corners to resize, or drag the middle to move.</span></div>
+        <div class="crop-wrap" id="cropWrap"><img id="cropImg" alt="" draggable="false" />
+          <div id="cropRect"><i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i>
+            <i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i></div></div>
+        <div class="row end">
+          <button id="cropFullWidth" class="ghost">Full width</button>
+          <button id="cropReset" class="ghost">Automatic crop</button>
+          <span></span>
+          <button id="cropCancel" class="ghost">Cancel</button>
+          <button id="cropApply" class="primary">Use this crop</button>
+        </div>
+      </div>
+      <div class="row end">
+        <span class="muted small" id="syncNote"></span>
+        <button id="btnSyncCancel" class="ghost">Cancel</button>
+        <button id="btnSyncSave" class="primary">Save &amp; re-make video</button>
       </div>
     </div>
   </div>

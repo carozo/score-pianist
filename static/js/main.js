@@ -224,6 +224,9 @@ function updateFollow(force = false) {
   moveCursorTo(pianist.pos);
   const m = state.cursorTimes[state.cursorIdx]?.m ?? 0;
   const r = state.measureRects[m];
+  // only touch the page when the bar changes: every DOM write repaints the (large) score
+  if (m === state.lastBar && !force) return;
+  state.lastBar = m;
   const hi = $("barHi");
   if (r && (pianist.playing || force || pianist.pos > 0)) {
     hi.hidden = false;
@@ -233,10 +236,12 @@ function updateFollow(force = false) {
 
   if ($("autoscroll").checked && r && (pianist.playing || force)) {
     const wrap = $("scoreWrap");
-    const paperTop = $("paper").offsetTop;
-    const desired = paperTop + r.y - wrap.clientHeight * 0.22; // keep the current system in the upper third
-    const delta = desired - wrap.scrollTop;
-    if (Math.abs(delta) > 4) wrap.scrollTop += force ? delta : delta * 0.12;
+    const desired = Math.max(0, $("paper").offsetTop + r.y - wrap.clientHeight * 0.22); // current line in the upper third
+    // scroll once per new line of music (smoothly, by the browser), not a little on every frame
+    if (Math.abs(desired - (state.scrollTarget ?? wrap.scrollTop)) > 40 || force) {
+      state.scrollTarget = desired;
+      wrap.scrollTo({ top: desired, behavior: force ? "auto" : "smooth" });
+    }
   }
 }
 
@@ -385,15 +390,21 @@ setInterval(() => {
 pianist.getVelocity = () => state.dyn.velocity ?? 0.5;
 
 // ---------------------------------------------------------------- UI loop
-function frame() {
+let lastUi = 0;
+const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+const setWidth = (el, v) => { const w = v.toFixed(1) + "%"; if (el.style.width !== w) el.style.width = w; };
+function frame(ts = 0) {
+  requestAnimationFrame(frame);
+  if (ts - lastUi < 33) return; // ~30 fps is plenty for meters, and leaves the page free for the music
+  lastUi = ts;
   const d = state.dyn;
-  $("dynLabel").textContent = d.name ?? "–";
+  setText($("dynLabel"), d.name ?? "–");
   $("dynSub").textContent = d.singing ? (d.trend > 0.25 ? "piano · crescendo" : d.trend < -0.25 ? "piano · diminuendo" : "piano · following") : "piano dynamic";
-  $("mVoice").style.width = (d.singing ? d.voiceLevel * 100 : 0) + "%";
-  $("mPiano").style.width = (d.level ?? 0) * 100 + "%";
-  $("mScore").style.width = (d.scoreLevel ?? 0) * 100 + "%";
+  setWidth($("mVoice"), d.singing ? d.voiceLevel * 100 : 0);
+  setWidth($("mPiano"), (d.level ?? 0) * 100);
+  setWidth($("mScore"), (d.scoreLevel ?? 0) * 100);
   $("singing").classList.toggle("on", !!d.singing);
-  if (state.score) $("bpm").textContent = Math.round(pianist.bpm) + " bpm";
+  if (state.score) setText($("bpm"), Math.round(pianist.bpm) + " bpm");
   const fs = state.follow;
   if (fs) {
     const labels = {
@@ -403,24 +414,26 @@ function frame() {
       following: `Following you · ${Math.round(fs.factor * 100)}% tempo`, holding: "Holding with you", lost: "Lost you, searching…",
     };
     const chip = $("followChip");
-    chip.textContent = !follower.events.length && fs.mode !== "off" ? "Mark a part as “I sing” to follow you" : labels[fs.state] || fs.state;
-    chip.className = "chip " + fs.state;
+    setText(chip, !follower.events.length && fs.mode !== "off" ? "Mark a part as “I sing” to follow you" : labels[fs.state] || fs.state);
+    if (chip.className !== "chip " + fs.state) chip.className = "chip " + fs.state;
     chip.title = follower.events.length ? `The piano waits for you at ${follower.waitCount} places in this score (entrances, fermatas, long notes, rit., piano rests). Elsewhere it keeps going at your tempo.` : "";
     const nm = (m) => m == null ? "–" : midiToName(Math.round(m));
-    $("notesNow").innerHTML = voice?.active && fs.mode !== "off" && follower.events.length
+    const html = voice?.active && fs.mode !== "off" && follower.events.length
       ? `you <b>${fs.sung != null ? nm(fs.sung) : "–"}</b> · next <b>${nm(fs.expected)}</b> · ${Math.max(0, fs.idx + 1)}/${fs.total}` : "";
+    if ($("notesNow").innerHTML !== html) $("notesNow").innerHTML = html;
   }
   if (pianist.playing) updateFollow();
   drawSpark();
   const lg = $("followLog");
   if (!lg.hidden) { const txt = follower.log.slice(-14).join("\n") || "Sing something…"; if (lg.textContent !== txt) { lg.textContent = txt; lg.scrollTop = lg.scrollHeight; } }
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 function drawSpark() {
   const c = $("spark"), g = c.getContext("2d");
-  const W = (c.width = c.clientWidth * devicePixelRatio), H = (c.height = c.clientHeight * devicePixelRatio);
+  const cw = Math.round(c.clientWidth * devicePixelRatio), ch = Math.round(c.clientHeight * devicePixelRatio);
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; } // resizing a canvas is expensive: only when needed
+  const W = cw, H = ch;
   g.clearRect(0, 0, W, H);
   const h = state.history; if (h.length < 2) return;
   const t1 = h.at(-1).t, x = (t) => W - ((t1 - t) / 12) * W, y = (v) => H - 4 - v * (H - 8);

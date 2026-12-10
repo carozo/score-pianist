@@ -1,8 +1,12 @@
 // "As written" performance of the piano part, rendered offline to a WAV, plus the time each
 // measure starts (so the video can follow the score). Uses the same Salamander piano as the app.
 import { tempoAt, valueAt, midiToName } from "./musicxml.js";
+import { createChoir } from "./choir.js";
 
 const Tone = globalThis.Tone;
+// Bump whenever how the music is recorded changes, so older recordings are flagged as out of date.
+// 3 = steady bars (time signature) + choir melody
+export const RENDER_VERSION = 3;
 const SALAMANDER = "https://tonejs.github.io/audio/salamander/";
 const SAMPLE_NOTES = ["A0", "C1", "D#1", "F#1", "A1", "C2", "D#2", "F#2", "A2", "C3", "D#3", "F#3", "A3",
   "C4", "D#4", "F#4", "A4", "C5", "D#5", "F#5", "A5", "C6", "D#6", "F#6", "A6", "C7", "D#7", "F#7", "A7", "C8"];
@@ -38,7 +42,12 @@ export async function renderAsWritten(score, { pianoParts, voiceParts, tempoScal
   const notes = pianoParts.flatMap((p) => p.notes).sort((a, b) => a.t - b.t);
   const dyn = pianoParts.find((p) => p.dynamics.length)?.dynamics || voiceParts.find((p) => p.dynamics.length)?.dynamics || [];
   const musicSecs = tl.end(score.length) + 0.01;
-  const measureSecs = score.measureStarts.map((m) => tl.qToSec(m.t));
+  // Times of the bars as PRINTED: a recognised bar that's twice the time signature is two bars on the page.
+  const measureSecs = [];
+  for (const m of score.measureStarts) {
+    const k = m.ts ? Math.max(1, Math.round(m.len / m.ts)) : 1;
+    for (let j = 0; j < k; j++) measureSecs.push(tl.qToSec(m.t + (j * m.len) / k));
+  }
   const tail = 3;
   onProgress(0.02, "Loading the piano…");
 
@@ -67,8 +76,35 @@ export async function renderAsWritten(score, { pianoParts, voiceParts, tempoScal
       }
     }
   }, musicSecs + tail, 2, 44100);
+  // The vocal line, sung by a soft choir, only for the timing editor (the video stays piano-only).
+  const voiceNotes = voiceParts.flatMap((p) => p.notes).sort((a, b) => a.t - b.t);
+  let withVoice = null;
+  if (voiceNotes.length) {
+    onProgress(0.6, "Recording the vocal line for the timing editor…");
+    const vbuf = await Tone.Offline(async () => {
+      const choir = createChoir(Tone.getDestination(), { volume: -4 });
+      await choir.ready;
+      for (const n of voiceNotes) {
+        const when = tl.qToSec(n.t);
+        choir.sing(midiToName(n.midi), (tl.end(n.t + n.dur) - when) * 0.95, when, 0.75);
+      }
+    }, musicSecs + tail, 2, 44100);
+    withVoice = toWav(mix(buffer.get(), vbuf.get()));
+  }
   onProgress(0.9, "Packing the audio…");
-  return { wav: toWav(buffer.get()), measureSecs, musicSecs };
+  return { wav: toWav(buffer.get()), wavWithVoice: withVoice, measureSecs, musicSecs };
+}
+
+function mix(a, b) {
+  const len = Math.min(a.length, b.length), ch = Math.min(2, a.numberOfChannels);
+  const out = { numberOfChannels: ch, length: len, sampleRate: a.sampleRate, data: [] };
+  for (let c = 0; c < ch; c++) {
+    const x = a.getChannelData(c), y = b.getChannelData(Math.min(c, b.numberOfChannels - 1)), z = new Float32Array(len);
+    for (let i = 0; i < len; i++) z[i] = x[i] + y[i];
+    out.data.push(z);
+  }
+  out.getChannelData = (c) => out.data[c];
+  return out;
 }
 
 function toWav(ab) {

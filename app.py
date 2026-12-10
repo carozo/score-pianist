@@ -25,6 +25,10 @@ Video & YouTube
                                            title, composer → job; makes library/<id>/video.mp4
   GET    /api/tasks/<job>                  progress of a video / upload job
   GET    /api/scores/<id>/video            the mp4 (thumbnail: /api/scores/<id>/thumbnail)
+  GET    /api/scores/<id>/video/views      the half-page views and when each appears (+ /video/view/<i>.jpg)
+  GET    /api/scores/<id>/video/audio      the piano recording used for the video (?voice=1: with the vocal line)
+  GET    /api/scores/<id>/video/page/<n>.jpg  a whole page (for the crop tool)
+  POST   /api/scores/<id>/video/remake     {barTimes?, viewTimes?, crops?} → same recording, your timing / crops
   GET    /api/youtube/status               is YouTube set up / connected
   POST   /api/youtube/secret               upload the OAuth client JSON (one-time setup)
   POST   /api/youtube/connect              opens the Google consent page in your browser
@@ -57,7 +61,8 @@ JOBS_DIR.mkdir(exist_ok=True)
 ALLOWED = omr.IMAGE_EXT | omr.PDF_EXT | omr.XML_EXT | omr.MXL_EXT
 
 app = Flask(__name__, static_folder=str(ROOT / "static"), static_url_path="")
-app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 300 * 1024 * 1024
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # always serve the latest app code (no stale cached JavaScript)
 
 JOBS: dict[str, dict] = {}
 LOCK = threading.Lock()
@@ -267,6 +272,12 @@ def video_make(sid: str):
         abort(400, "ffmpeg isn't installed. On a Mac: brew install ffmpeg")
     wav = library.path(sid, "video_audio.wav")
     audio.save(wav)
+    ed = request.files.get("editorAudio")  # piano + vocal line, only for the timing editor
+    ed_path = library.path(sid, "video_audio_voice.wav")
+    if ed:
+        ed.save(ed_path)
+    elif ed_path.exists():
+        ed_path.unlink()
     measure_secs = [float(x) for x in json.loads(request.form["measureSecs"])]
     music_secs = float(request.form["musicSecs"])
     title = request.form.get("title") or meta["title"]
@@ -274,16 +285,103 @@ def video_make(sid: str):
     library.update(sid, {"title": title, "composer": composer})
     out = library.path(sid, "video.mp4")
 
+    # crops are about the pages, not the music: keep yours when the video is made again
+    keep_crops = (meta.get("video") or {}).get("crops")
+    with_voice = request.form.get("withVoice") == "1" and ed_path.exists()
+    render_version = int(request.form.get("renderVersion", "0") or 0)
+    return jsonify({"task": _task("video", _video_work(sid, srcs, wav, measure_secs, music_secs, title, composer,
+                                                        None, None, keep_crops, with_voice, render_version))})
+
+
+def _video_work(sid, srcs, wav, measure_secs, music_secs, title, composer, view_times, bar_times, view_crops,
+                with_voice=False, render_version=0):
+    out = library.path(sid, "video.mp4")
+    voice_wav = library.path(sid, "video_audio_voice.wav")
+    with_voice = bool(with_voice and voice_wav.exists())
+    track = voice_wav if with_voice else wav  # piano only, or piano + the choir singing the melody
+
     def work(log, prog):
         tmp = out.with_suffix(".tmp.mp4")
-        video.make_video(library.path(sid, ""), srcs, wav, measure_secs, music_secs, title, composer, tmp,
-                         max_staves=library.staves_per_system(sid), log=log, progress=prog)
+        video.make_video(library.path(sid, ""), srcs, track, measure_secs, music_secs, title, composer, tmp,
+                         max_staves=library.staves_per_system(sid), log=log, progress=prog,
+                         view_times=view_times, bar_times=bar_times, view_crops=view_crops,
+                         subtitle="Piano accompaniment + melody" if with_voice else "Piano accompaniment")
         tmp.replace(out)
         info = {"created": time.time(), "title": title, "composer": composer, "seconds": music_secs,
-                "bytes": out.stat().st_size}
+                "bytes": out.stat().st_size, "measureSecs": measure_secs, "viewTimes": view_times, "barTimes": bar_times, "crops": view_crops,
+                "withVoice": with_voice, "renderVersion": render_version}
         library.update(sid, {"video": info}, bump=False)
         return info
 
+    return work
+
+
+@app.get("/api/scores/<sid>/video/views")
+def video_views(sid: str):
+    f = _lib(library.path, sid, "video_cache/views.json")
+    if not f.exists():
+        abort(404)
+    data = json.loads(f.read_text())
+    data["hasVoiceAudio"] = library.path(sid, "video_audio_voice.wav").exists()
+    return jsonify(data)
+
+
+@app.get("/api/scores/<sid>/video/view/<int:i>.jpg")
+def video_view_thumb(sid: str, i: int):
+    f = _lib(library.path, sid, f"video_cache/view-{i:02d}.jpg")
+    if not f.exists():
+        abort(404)
+    return send_file(f, mimetype="image/jpeg")
+
+
+@app.get("/api/scores/<sid>/video/page/<int:p>.jpg")
+def video_page(sid: str, p: int):
+    """A whole (straightened) page, for the crop tool."""
+    f = _lib(library.path, sid, f"video_cache/page-{p:03d}.png")
+    if not f.exists():
+        abort(404)
+    out = library.path(sid, f"video_cache/page-{p:03d}-preview.jpg")
+    if not out.exists() or out.stat().st_mtime < f.stat().st_mtime:
+        from PIL import Image
+        im = Image.open(f).convert("RGB")
+        sc = 1400 / im.height
+        im.resize((int(im.width * sc), 1400)).save(out, quality=85)
+    return send_file(out, mimetype="image/jpeg")
+
+
+@app.get("/api/scores/<sid>/video/audio")
+def video_audio(sid: str):
+    f = _lib(library.path, sid, "video_audio.wav")
+    if request.args.get("voice"):
+        fv = _lib(library.path, sid, "video_audio_voice.wav")
+        if fv.exists():
+            f = fv
+    if not f.exists():
+        abort(404)
+    return send_file(f, mimetype="audio/wav", conditional=True)
+
+
+@app.post("/api/scores/<sid>/video/remake")
+def video_remake(sid: str):
+    """Make the video again with your own page-turn times (same recording, no re-render)."""
+    meta = _lib(library.get, sid)
+    v = meta.get("video") or {}
+    wav = library.path(sid, "video_audio.wav")
+    if not v.get("measureSecs") or not wav.exists():
+        abort(400, "Make the video once first")
+    body = request.get_json(force=True) or {}
+    view_times = body.get("viewTimes")
+    if view_times is not None:
+        view_times = [float(x) for x in view_times]
+    bar_times = body.get("barTimes")
+    if bar_times is not None:
+        bar_times = [float(x) for x in bar_times]
+    title = body.get("title") or meta["title"]
+    composer = body.get("composer", meta.get("composer", ""))
+    view_crops = body.get("crops")
+    with_voice = body.get("withVoice", v.get("withVoice", False))
+    work = _video_work(sid, library.sources(sid), wav, v["measureSecs"], v["seconds"], title, composer,
+                       view_times, bar_times, view_crops, with_voice, v.get("renderVersion", 0))
     return jsonify({"task": _task("video", work)})
 
 

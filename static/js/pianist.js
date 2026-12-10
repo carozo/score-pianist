@@ -1,6 +1,7 @@
 // Sampled grand piano (Salamander, via Tone.js) + a look-ahead scheduler whose velocity
 // is decided at the last moment by the dynamics engine.
 import { midiToName, tempoAt } from "./musicxml.js";
+import { createChoir } from "./choir.js";
 
 const Tone = globalThis.Tone;
 const SALAMANDER = "https://tonejs.github.io/audio/salamander/";
@@ -23,8 +24,8 @@ export class Pianist {
     this.nextGuide = 0;
     this.onEnd = null;
     this.getVelocity = () => 0.5;
-    this.guideVelocity = 0.22;
-    this.lookahead = 0.12;
+    this.guideVelocity = 0.6;
+    this.lookahead = 0.25;   // schedule this far ahead, so a busy moment in the page never makes notes late
     this.recent = [];        // notes the piano just played, so the follower can ignore them in the mic
     this.wallClock = () => performance.now() / 1000;
   }
@@ -41,6 +42,10 @@ export class Pianist {
     });
     this.sampler.chain(this.tone, this.out, this.reverb, Tone.getDestination());
     this.out.connect(this.meter);
+    // the practice guide sings the vocal line with a soft choir (also measured, for the mic's bleed filter)
+    this.choir = createChoir(Tone.getDestination(), { volume: -12 });
+    this.choir.output.connect(this.meter);
+    await this.choir.ready;
     this.ready = true;
   }
 
@@ -95,6 +100,7 @@ export class Pianist {
     this.playing = false;
     clearInterval(this.timer);
     this.sampler?.releaseAll(Tone.now() + 0.05);
+    this.choir?.releaseAll(Tone.now() + 0.05);
   }
 
   _tick() {
@@ -145,7 +151,7 @@ export class Pianist {
     while (this.nextGuide < this.guideNotes.length && this.guideNotes[this.nextGuide].t < horizon) {
       const n = this.guideNotes[this.nextGuide++];
       const when = now + Math.max(0, (n.t - this.pos) * spq);
-      this.sampler.triggerAttackRelease(midiToName(n.midi), Math.max(0.05, n.dur * spq * 0.95), when, this.guideVelocity);
+      this.choir.sing(midiToName(n.midi), n.dur * spq * 0.95, when, this.guideVelocity);
       this._remember(n.midi, when, n.dur * spq);
     }
     if (this.nextIdx >= this.notes.length && this.nextGuide >= this.guideNotes.length && this.pos > this.endQ) {

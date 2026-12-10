@@ -89,9 +89,17 @@ Some songs have no piano-only video on YouTube. For those:
 2. **🎬 Make a video of the piano part:**
    - The piano part plays **as written**: written tempo × the Tempo slider, written dynamics, and fermatas held. The same Salamander piano is rendered in your browser.
    - The video starts with a **title card** showing the title and composer. Both are taken from the score and the file name, and you can edit them.
-   - Then come **your original PDF/photos**, two pages side by side, so the lyrics are there. The current bar is highlighted with a moving cursor, and the pages slide over when the music gets to the next one.
-   - Bars are found on the pages automatically (`layout.py`): staves, systems and barlines, matched to the bars in the MusicXML.
+   - Then come **your original PDF/photos**, so the lyrics are there. They're shown **half a page at a time**, cut between two lines of music and as large as fits the screen. The next half fades in just before its first bar (at most 1.5 s early), so you can read ahead.
+   - There's no cursor in the video, just the page views changing in time with the music. Bars are found on the pages automatically (`layout.py`: staves, systems and barlines). A bar that score recognition merged with the next one (twice the time signature) is counted as the two bars printed on the page.
+   - **🕒 Adjust page turns…** opens the timing editor, for when the cursor and the music don't line up (score recognition is never perfect):
+     - It plays the recording **with the vocal line** sung by a soft choir (the video stays piano-only unless you tick "Include the melody"), and shows a live preview of the page view with the current bar highlighted. The highlight is only in the editor, to help you check and tap; it isn't in the video.
+     - **Tap bars from here:** press Space on every downbeat. The bars you tap get your timing, and later bars move along with your last tap.
+     - **Nudge** the current bar ±0.1 s / ±0.5 s; ◀ ▶ (or the arrow keys) move between bars; **All ±0.5 s** shifts everything.
+     - Page turns follow the bars. You can also set them yourself under "Page views".
+     - **✂ Crop** (per view): shows the whole page with the view's crop as a box. Drag the edges or corners to resize it, or the middle to move it. "Full width" and "Automatic crop" help.
+     - **Save & re-make video** applies your timing and crops, using the same recording, so the piano isn't recorded again.
    - The result is saved to `library/<id>/video.mp4` (1080p). You can preview and download it in the app.
+   - Tick **Include the melody (choir) in the video** for a sing-along version: the same video with a soft "aah" choir singing the vocal line. The title card then says "Piano accompaniment + melody". The app remembers the choice when you re-make the video.
 3. **⬆ Upload** to your YouTube channel as Unlisted (default), Private or Public. It always asks before uploading.
 
 **You need:**
@@ -136,7 +144,7 @@ video.py        makes the piano-accompaniment video (title card + score pages, f
 youtube.py      YouTube search + upload (OAuth)
 lyrics.py       read/write lyrics in MusicXML
 omr.py          image/PDF → MusicXML (CLI + module)
-static/         web app (index.html, style.css, js/*)
+static/         web app (index.html, style.css, js/*; js/choir.js is the practice-guide choir)
 static/samples/ sample voice+piano score
 static/selftest.html  quick parser / pitch / dynamics self-test
 ```
