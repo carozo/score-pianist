@@ -32,6 +32,21 @@ python omr.py p1.jpg p2.jpg --engine homr -o song.musicxml
 
 OMR is never perfect. If notes come out wrong, open the downloaded MusicXML in MuseScore, fix it, and upload it again.
 
+## Practice with feedback (🎯 Practice tab)
+
+Sing your coloratura passages while the app listens. The passages, variations and tempos come from the Coloratura tab.
+- **Live:** a pitch needle shows how close you are to the note you're singing. The vowels, count-in and step explanations are the same as in the Coloratura tab. ⛶ makes it full screen.
+- **After each step:** every note is coloured: green = in tune (within 40¢), yellow = a bit off (40–65¢, still counts ¾), red = wrong note (shown with the note you sang), grey = not heard. ◂ / ▸ mark notes that came early or late, and you get a pitch % and rhythm %. Rhythm is judged on evenness, so a constant small delay (or the mic's latency) doesn't count against you. A run that speeds up or slows down is flagged as rushing or dragging.
+- **Adaptive tempo** (on by default):
+  - Each passage remembers the best tempo you've passed, and the legato ladder starts one tempo below it.
+  - A tempo you don't pass gets up to 3 tries, and the climb stops there.
+  - A learning variation you get right twice in a row skips its remaining repeats.
+  - To pass: pitch ≥ 75 %, rhythm ≥ 75 %, and at least 70 % of the notes heard.
+- **Saved sessions:** each session is saved with the score (`library/<id>/practice_log.json`), with a summary at the end and a history list.
+- **Trouble notes** (⚠ on a passage) circles the notes you miss most across sessions. It names repeated false notes ("you often sing D♭ instead of D") and notes that are consistently flat or sharp, early or late.
+- **No microphone?** Untick "Listen with the microphone" to practise along with the same steps, vowels and guide, without feedback or adaptive tempo.
+- **Headphones** are best. Without them, echo cancellation takes the guide out of the mic, or you can set the melody guide to "first time only" or "off".
+
 ## MIDI files
 
 You can upload a MIDI file (.mid/.midi/.kar) instead of a PDF. Each track becomes a part, and drums are skipped. Bars come from the MIDI's time signatures, and lyrics stored in the file are attached to their notes. A track named Voice/Soprano/etc. (or one that has lyrics) is treated as the singer. A piano track covering both clefs gets two staves, split at middle C.
@@ -135,6 +150,14 @@ Open **🎶 Coloratura practice** at the top. It uses the scores already in your
    - Repeats, which build up: the slowest tempo once, the next twice, then 3 times (the cap, adjustable). Also count-in and the melody (choir). There's no piano in this tab, only the vocal line.
    
    Every tempo is practised with every option you tick, slow to fast.
+   - **Learning variations** come first, at one slower tempo (50 % by default), 3× each, sung on the VOCALIZE vowel:
+     - backward chaining (always first): the last chunk, then the last two… then the whole run, in up to 4 chunks that start on a beat. Each stage is sung once.
+     - long–short and short–long: dotted pairs within each beat
+     - regrouped: accents every 3 notes when the run is in 4s, every 4 when it's in 3s or 6s
+     - accent on the beat
+     - staccato
+     
+     Accents (>) and staccato (•) are marked under the notes, on screen and in the video. After the variations comes legato through the tempos.
 4. **Practice** plays the steps one after another, each with a count-in. The vowel you're singing appears in bright red over the note, with the upcoming vowels shown faintly. A big blue vowel at the top changes as you go. Click any step in the strip at the bottom to jump to it.
 5. **Video**: makes an MP4 of the whole practice (or one passage) in a blue colour scheme, so it never looks like the accompaniment videos. It has the same red and blue vowels, and only the vocal line plays. You can download it or upload it to YouTube, using the connection you set up in the Pianist tab.
 
@@ -164,6 +187,7 @@ library.py      saved scores (library/<id>/…), titles & composers
 layout.py       finds staves, systems and bars on the original pages
 video.py        makes the piano-accompaniment video (title card + score pages, ffmpeg)
 coloratura_video.py  makes the coloratura-practice video
+static/session.html + js/session.js, js/scoring.js, js/scoreview.js   the Practice tab (listening, judging, history)
 youtube.py      YouTube search + upload (OAuth)
 lyrics.py       read/write lyrics in MusicXML
 omr.py          image/PDF → MusicXML (CLI + module)

@@ -17,6 +17,12 @@ export function createChoir(destination = Tone.getDestination(), { volume = -6 }
     envelope: { attack: 0.18, decay: 0.25, sustain: 0.85, release: 0.7 },
   });
   synth.maxPolyphony = 24;
+  // a quicker-speaking voice for articulated practice (staccato, accents): short attack and release
+  const crisp = new Tone.PolySynth(Tone.Synth, {
+    oscillator: { type: "fatsawtooth", count: 3, spread: 22 },
+    envelope: { attack: 0.025, decay: 0.12, sustain: 0.7, release: 0.12 },
+  });
+  crisp.maxPolyphony = 24;
   const vibrato = new Tone.Vibrato({ frequency: 5.3, depth: 0.09 });
   const vowel = new Tone.Gain(1);
   FORMANTS.forEach(({ f, q, g }) => {
@@ -33,14 +39,18 @@ export function createChoir(destination = Tone.getDestination(), { volume = -6 }
   const reverb = new Tone.Reverb({ decay: 3.2, wet: 0.35 });
   const out = new Tone.Volume(volume);
   synth.connect(vibrato);
+  crisp.connect(vibrato);
   vowel.chain(chorus, reverb, out, destination);
 
   return {
     ready: reverb.ready || Promise.resolve(),
     output: out,
-    /** sing a note; velocity 0..1 */
-    sing(note, dur, time, velocity = 0.7) { synth.triggerAttackRelease(note, Math.max(0.12, dur), time, velocity); },
-    releaseAll(time) { synth.releaseAll(time); },
+    /** sing a note; velocity 0..1; crisp = articulated (quick attack/release, for staccato and accents) */
+    sing(note, dur, time, velocity = 0.7, crispNote = false) {
+      if (crispNote) crisp.triggerAttackRelease(note, Math.max(0.05, dur), time, velocity);
+      else synth.triggerAttackRelease(note, Math.max(0.12, dur), time, velocity);
+    },
+    releaseAll(time) { synth.releaseAll(time); crisp.releaseAll(time); },
     set volume(db) { out.volume.value = db; },
   };
 }

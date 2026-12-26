@@ -20,7 +20,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 from PIL import ImageDraw as _D
 
-from video import FPS, H, W, _fit_text, _font, ffmpeg_bin
+from video import H, W, _fit_text, _font, ffmpeg_bin
+
+FPS = 20  # plenty for a still score with a vowel that changes; fewer frames = a faster video
 
 RED = (230, 20, 30)
 BIG = (20, 110, 255)       # the big vowel at the top: blue, so it never looks like the red one on the notes
@@ -51,6 +53,7 @@ def title_card(title: str, composer: str, subtitle: str) -> np.ndarray:
     d.text((W // 2, y + 240), subtitle.upper(), font=_font(34), fill=ACCENT, anchor="mm")
     return np.asarray(img)
 BANNER_H = 150
+CAPTION_H = 110  # explanation strip at the bottom
 MARGIN = 40
 
 
@@ -65,6 +68,18 @@ def _sans(size: int, bold: bool = True) -> ImageFont.ImageFont:
         except OSError:
             continue
     return ImageFont.load_default()
+
+
+def _wrap(d: ImageDraw.ImageDraw, text: str, font, width: int) -> list[str]:
+    lines, cur = [], ""
+    for w in text.split():
+        t = f"{cur} {w}".strip()
+        if d.textlength(t, font=font) <= width or not cur:
+            cur = t
+        else:
+            lines.append(cur)
+            cur = w
+    return lines + ([cur] if cur else [])
 
 
 def _labels(items: list[dict]) -> list[int]:
@@ -89,14 +104,14 @@ def make_video(plan: dict, images: dict[str, Path], wav: Path, title: str, compo
     passages = plan["passages"]
 
     # the passage pictures, fitted under the banner
-    area_w, area_h = W - 2 * MARGIN, H - BANNER_H - 2 * MARGIN - 60
+    area_w, area_h = W - 2 * MARGIN, H - BANNER_H - CAPTION_H - 2 * MARGIN - 40
     fitted = {}
     for pid, info in passages.items():
         img = Image.open(images[pid]).convert("RGB")
         sc = min(area_w / img.width, area_h / img.height, 1.25)
         im = img.resize((max(1, int(img.width * sc)), max(1, int(img.height * sc))), Image.LANCZOS)
         ox = (W - im.width) // 2
-        oy = BANNER_H + 60 + MARGIN + (area_h - im.height) // 2
+        oy = BANNER_H + 40 + MARGIN + (area_h - im.height) // 2
         notes = {int(k): (ox + v[0] * sc, oy + v[1] * sc, oy + v[2] * sc) for k, v in info["notes"].items()}
         fitted[pid] = (im, ox, oy, notes)
 
@@ -104,6 +119,8 @@ def make_video(plan: dict, images: dict[str, Path], wav: Path, title: str, compo
     f_faint, f_now, f_count = _sans(34), _sans(78), _sans(260)
     f_lyr, f_lyr_now = _sans(36, bold=False), _sans(44)
     f_big = _sans(118)
+    f_art = _sans(30)
+    f_cap = _sans(32, bold=False)
 
     def base_for(k: int) -> Image.Image:
         s = steps[k]
@@ -121,6 +138,25 @@ def make_video(plan: dict, images: dict[str, Path], wav: Path, title: str, compo
         for n, j in enumerate(same):
             cx = W - MARGIN - (len(same) - 1 - n) * 26 - 8
             d.ellipse([cx - 8, 104, cx + 8, 120], fill=ACCENT if j <= k else DOT_OFF)
+        # what this step asks for, and why
+        if s.get("explain"):
+            d.rectangle([0, H - CAPTION_H, W, H], fill=(225, 236, 252))
+            d.rectangle([0, H - CAPTION_H, 10, H], fill=(20, 110, 255))
+            lines = _wrap(d, s["explain"], f_cap, W - 2 * MARGIN - 20)
+            y0 = H - CAPTION_H / 2 - (len(lines) - 1) * 21
+            for n_, ln in enumerate(lines[:3]):
+                d.text((MARGIN + 10, y0 + n_ * 42), ln, font=f_cap, fill=(18, 40, 80), anchor="lm")
+        # backward chaining: a line where this chunk starts
+        if s.get("chainFrom") is not None and notes.get(int(s["chainFrom"])):
+            p = notes[int(s["chainFrom"])]
+            d.line([(p[0] - 22, p[1] - 44), (p[0] - 22, p[2] + 44)], fill=(20, 110, 255), width=5)
+            d.text((p[0] - 16, p[1] - 44), "start", font=_sans(26), fill=(20, 110, 255), anchor="ls")
+        # articulation under the notes (learning variations): > accent, • staccato
+        for it in s["items"]:
+            if it.get("accent") or it.get("stacc"):
+                p = notes.get(int(it["i"]))
+                if p:
+                    d.text((p[0], p[2] + 34), ">" if it.get("accent") else "•", font=f_art, fill=(20, 110, 255), anchor="mt")
         # faint labels where the vowel/syllable changes
         for j in _labels(s["items"]):
             it = s["items"][j]
@@ -144,7 +180,7 @@ def make_video(plan: dict, images: dict[str, Path], wav: Path, title: str, compo
            "-i", str(wav),
            "-filter_complex", f"[1:a]adelay={int(intro * 1000)}:all=1,apad[a]",
            "-map", "0:v", "-map", "[a]", "-t", f"{total:.3f}",
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "21", "-pix_fmt", "yuv420p",
            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
 

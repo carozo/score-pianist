@@ -13,10 +13,10 @@
 <body class="colo">
   <header class="topbar">
     <div class="brand"><span class="mark">𝄞</span> Score Pianist</div>
-    <nav class="tabs"><a href="index.html">🎹 Pianist</a><a href="coloratura.html" class="active">🎶 Coloratura practice</a></nav>
+    <nav class="tabs"><a href="index.html">🎹 Pianist</a><a href="coloratura.html" class="active">🎶 Coloratura</a><a href="session.html">🎯 Practice</a></nav>
     <div class="piece" id="pieceTitle"></div>
     <div class="transport">
-      <button id="btnPlay" class="primary" disabled>▶ Practice</button>
+      <button id="btnPlay" class="primary" disabled title="Listen to the steps (no feedback)">▶ Listen</button>
       <button id="btnStop" disabled>■</button>
       <label class="mini" title="Base tempo; the practice tempos (50 %, 75 %…) are relative to it">Base tempo
         <input id="tempo" type="range" min="40" max="160" value="100" /> <span id="tempoVal">100%</span></label>
@@ -31,7 +31,7 @@
         <p class="muted small" id="scoreHint">Scores you add in the Pianist tab show up here.</p>
         <div class="seg" id="modeSeg">
           <button data-mode="edit" class="on">✎ Mark passages</button>
-          <button data-mode="practice">▶ Practice</button>
+          <button data-mode="practice">👂 Preview steps</button>
         </div>
       </section>
 
@@ -44,8 +44,8 @@
       <section>
         <h2><span class="n">3</span> Practice settings <span class="count">all passages</span></h2>
         <div class="settings" id="globalSettings"></div>
-        <p class="muted small">Every tempo is done with every option you tick: e.g. VOCALIZE at 50 %, 75 %, 90 %, 100 %, then the vowels at 50 %, 75 %… The slowest tempo is sung once, the next twice, then 3 times (up to the number you choose). A passage can have its own settings (⚙ in its card).</p>
-        <button id="btnPracticeAll" class="wide primary-soft" disabled>▶ Practice all passages</button>
+        <p class="muted small">Each passage starts with the learning variations you tick (backward chaining first, then dotted rhythms, regrouping, accents, staccato), at one slower tempo. Then comes legato through the tempos: every tempo with every option you tick, the slowest once, the next twice, then 3 times. A passage can have its own settings (⚙ in its card).</p>
+        <button id="btnPracticeAll" class="wide primary-soft" disabled>🎯 Practise with feedback →</button>
       </section>
 
       <section>
@@ -78,6 +78,7 @@
       <div class="colo-bar" id="coloBar">
         <div class="step-label" id="stepLabel">Choose a score to start.</div>
         <div class="step-sub muted small" id="stepSub"></div>
+        <div class="step-explain" id="stepExplain" hidden></div>
         <div class="big-vowel" id="bigVowel" hidden></div>
         <div class="count-in" id="countIn" hidden></div>
       </div>

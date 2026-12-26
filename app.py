@@ -180,6 +180,32 @@ def scores_patch(sid: str):
     return jsonify(_lib(library.update, sid, request.get_json(force=True) or {}))
 
 
+@app.get("/api/scores/<sid>/practice")
+def practice_log_get(sid: str):
+    _lib(library.get, sid)
+    p = library.path(sid, "practice_log.json")
+    return jsonify(json.loads(p.read_text()) if p.exists() else {"sessions": [], "levels": {}})
+
+
+@app.post("/api/scores/<sid>/practice")
+def practice_log_add(sid: str):
+    """Save one practice session (scores per passage, per-note results) and the tempo each passage reached."""
+    _lib(library.get, sid)
+    body = request.get_json(force=True) or {}
+    p = library.path(sid, "practice_log.json")
+    log = json.loads(p.read_text()) if p.exists() else {"sessions": [], "levels": {}}
+    sess = body.get("session")
+    if sess:
+        sessions = [x for x in log["sessions"] if x.get("id") != sess.get("id")]  # a session is saved again as it goes on
+        sessions.append(sess)
+        log["sessions"] = sessions[-200:]
+    log["levels"].update(body.get("levels") or {})
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(log))
+    tmp.replace(p)
+    return jsonify({"ok": True, "sessions": len(log["sessions"])})
+
+
 @app.post("/api/scores/<sid>/musicxml")
 def scores_replace(sid: str):
     f = request.files.get("file")

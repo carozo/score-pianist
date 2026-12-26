@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Practice · Score Pianist</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="vendor/Tone.js"></script>
+  <script src="vendor/opensheetmusicdisplay.min.js"></script>
+</head>
+<body class="colo sess">
+  <header class="topbar">
+    <div class="brand"><span class="mark">𝄞</span> Score Pianist</div>
+    <nav class="tabs"><a href="index.html">🎹 Pianist</a><a href="coloratura.html">🎶 Coloratura</a><a href="session.html" class="active">🎯 Practice</a></nav>
+    <div class="piece" id="pieceTitle"></div>
+    <div class="transport">
+      <button id="btnStart" class="primary" disabled>▶ Start session</button>
+      <button id="btnStop" disabled>■ Stop</button>
+      <button id="btnFull" title="Full screen (Esc to leave)">⛶</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="panel">
+      <section>
+        <h2><span class="n">1</span> Score</h2>
+        <select id="scoreSelect"><option value="">Choose a score…</option></select>
+        <p class="muted small" id="scoreHint">Mark passages in the <a href="coloratura.html">Coloratura</a> tab first. Variations, tempos and repeats are set there too.</p>
+      </section>
+
+      <section>
+        <h2><span class="n">2</span> Passages</h2>
+        <ol class="pass-list" id="passList"></ol>
+      </section>
+
+      <section>
+        <h2><span class="n">3</span> Session</h2>
+        <label class="check"><input type="checkbox" id="optMic" checked /> <b>Listen with the microphone</b></label>
+        <p class="muted small" id="micHint">Pitch and rhythm feedback, scores and trouble notes. Untick to just practise along, with no microphone.</p>
+        <label>Melody (choir) guide
+          <select id="optGuide">
+            <option value="always">Always</option>
+            <option value="first">Only the first time of each step (then a click on each note)</option>
+            <option value="off">Off (a click on each note)</option>
+          </select>
+        </label>
+        <div id="micOpts">
+        <label class="check"><input type="checkbox" id="optAdaptive" checked /> Adaptive tempo</label>
+        <p class="muted small" id="adaptiveHint">Each passage starts one tempo below the best one you've passed, a tempo you don't pass gets up to 3 tries, and repeats you've already got right are skipped.</p>
+        <label class="check"><input type="checkbox" id="optPhones" /> I'm using headphones</label>
+        <p class="muted small">Without headphones the mic also hears the guide: echo cancellation takes it out, but headphones are better (or turn the guide off).</p>
+        <label>Microphone <select id="micSelect"><option value="">Default microphone</option></select></label>
+        </div>
+      </section>
+
+      <section>
+        <h2><span class="n">4</span> History</h2>
+        <ol class="hist-list" id="histList"><li class="muted small">No sessions yet.</li></ol>
+      </section>
+    </aside>
+
+    <main class="stage" id="stage">
+      <div class="colo-bar" id="coloBar">
+        <div class="step-label" id="stepLabel">Choose a score, tick the passages, and start.</div>
+        <div class="step-sub muted small" id="stepSub"></div>
+        <div class="step-explain" id="stepExplain" hidden></div>
+        <div class="result-chips" id="stepResult" hidden></div>
+        <div class="needle" id="needle" hidden><div class="needle-scale"><i></i><b id="needleDot"></b></div><span id="needleTxt">—</span></div>
+        <div class="big-vowel" id="bigVowel" hidden></div>
+        <div class="count-in" id="countIn" hidden></div>
+      </div>
+      <div class="scorewrap" id="scoreWrap">
+        <div class="paper" id="paper">
+          <div id="osmd"></div>
+          <div id="overlay" class="overlay"></div>
+          <div class="empty" id="empty"><div class="clef">𝄞</div><p>Your passages will appear here.</p></div>
+        </div>
+      </div>
+      <ol class="step-strip" id="stepStrip"></ol>
+      <div class="summary" id="summary" hidden></div>
+    </main>
+  </div>
+
+  <script type="module" src="js/session.js"></script>
+</body>
+</html>

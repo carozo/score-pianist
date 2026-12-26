@@ -1,7 +1,7 @@
 // Coloratura practice tab: mark passages on the digital score, practise them slowly → up to tempo
 // on VOCALIZE (A or O), on their vowels and with the lyrics, with the vowels shown in red as you sing.
 import { parseMusicXML, guessRoles } from "./musicxml.js";
-import { DEFAULT_SETTINGS, TEMPOS, vocalEvents, passageSyllables, settingsFor, buildPlan, PracticePlayer, renderPlan } from "./practice.js";
+import { DEFAULT_SETTINGS, TEMPOS, VARIATIONS, vocalEvents, passageSyllables, settingsFor, buildPlan, PracticePlayer, renderPlan } from "./practice.js";
 import { toWav } from "./render.js";
 
 const $ = (id) => document.getElementById(id);
@@ -88,9 +88,9 @@ async function render(view) {
   box.innerHTML = "";
   S.osmd = new OSMD.OpenSheetMusicDisplay(box, {
     backend: "svg", autoResize: false, drawTitle: !view, drawPartNames: true, drawLyrics: true,
-    drawFromMeasureNumber: view ? view.from : 1, drawUpToMeasureNumber: view ? view.to : Number.MAX_SAFE_INTEGER,
   });
   await S.osmd.load(await voiceXml());
+  if (view) drawBars(S.osmd, view.from, view.to);
   S.osmd.zoom = view ? 1.25 : 1;
   S.osmd.render();
   computePositions();
@@ -111,6 +111,16 @@ async function voiceXml() {
   const xml = new XMLSerializer().serializeToString(doc);
   voiceXmlCache = { key, xml };
   return xml;
+}
+
+/** Draw only bars a..b, given by POSITION in the score (0 = first bar). The renderer's own "measure number"
+ *  options go by the bar's number, which is off by one when the piece starts with a pickup bar (numbered 0). */
+function drawBars(osmd, a, b) {
+  const sms = osmd.Sheet.SourceMeasures;
+  const num = (i) => sms[Math.max(0, Math.min(sms.length - 1, i))].MeasureNumber;
+  const r = osmd.EngravingRules;
+  r.MinMeasureToDrawIndex = a; r.MaxMeasureToDrawIndex = b;
+  r.MinMeasureToDrawNumber = num(a); r.MaxMeasureToDrawNumber = num(b);
 }
 
 /** Where each vocal note sits on the rendered score (in px, relative to #paper). */
@@ -157,6 +167,7 @@ async function setMode(mode, force = false) {
   if (mode === "edit") {
     await render(null);
     $("stepLabel").textContent = "Click and drag across the vocal line to mark a passage";
+    $("stepExplain").hidden = true;
     $("stepSub").textContent = `${S.passages.length} passage(s) · the red letters only appear while practising`;
     drawEditOverlay();
   } else {
@@ -268,7 +279,7 @@ function renderPassages() {
     const sel = p.id === S.selected, fromScore = scoreLyrics(p), prev = vowelPreview(p);
     return `<li class="pcard${sel ? " sel" : ""}" data-id="${p.id}" style="--c:${colorOf(p)}">
       <div class="phead"><i class="dot"></i><input class="pname" value="${esc(p.name)}" />
-        <button class="ghost pplay" title="Practise this passage">▶</button>
+        <button class="ghost pplay" title="Practise this passage, with feedback (Practice tab)">🎯</button>
         <button class="ghost pgear${p.override ? " on" : ""}" title="Own settings for this passage">⚙</button>
         <button class="ghost pdel" title="Delete">×</button></div>
       <div class="muted small">bars ${barNo(p.a)}–${barNo(p.b)} · ${p.b - p.a + 1} notes</div>
@@ -294,7 +305,7 @@ $("passList").addEventListener("click", async (e) => {
     p.override = p.override ? null : { ...settingsFor({}, S.settings) };
     save(); renderPassages(); refreshPlanIfPracticing(); return;
   }
-  if (e.target.closest(".pplay")) { S.selected = p.id; renderPassages(); return practice(p.id); }
+  if (e.target.closest(".pplay")) { location.href = `session.html?score=${S.id}&passage=${p.id}`; return; }
   if (e.target.closest("input, select, label, .settings")) return;
   S.selected = p.id; renderPassages();
   if (S.mode === "edit") { drawEditOverlay(); scrollToPassage(p); }
@@ -328,13 +339,19 @@ function renderSettings(box, st, onChange, isGlobal, passage) {
     ${isGlobal ? `<div class="muted small">Vowels and lyrics only apply to passages that have lyrics.</div>` : lyr ? "" : `<div class="muted small">Add lyrics to this passage to practise its vowels and words.</div>`}
     <div class="srow"><span class="slabel" title="The slowest tempo once, then one more time for each faster tempo">Repeats: 1×, 2×, 3×… up to</span><select data-k="reps">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${+st.reps === n ? "selected" : ""}>${n}×</option>`).join("")}</select>
       <label class="chip-check"><input type="checkbox" data-k="countIn" ${st.countIn ? "checked" : ""}/>Count-in</label></div>
-    <div class="srow">      <label class="chip-check"><input type="checkbox" data-k="guide" ${st.guide ? "checked" : ""}/>Melody (choir)</label></div>`;
+    <div class="srow">      <label class="chip-check"><input type="checkbox" data-k="guide" ${st.guide ? "checked" : ""}/>Melody (choir) <span class="muted">· off = a click per note</span></label></div>
+    <div class="svar">
+      <div class="slabel">Learning variations <span class="muted">· first, before the legato tempos</span></div>
+      <div class="srow">${VARIATIONS.map(([k, name]) => `<label class="chip-check"><input type="checkbox" data-k="${k}" ${st[k] ? "checked" : ""}/>${name}</label>`).join("")}</div>
+      <div class="srow"><span class="small muted">at</span><select data-k="varTempo">${[0.5, 0.75, 0.9].map((t) => `<option value="${t}" ${+st.varTempo === t ? "selected" : ""}>${Math.round(t * 100)}%</option>`).join("")}</select>
+        <span class="small muted">tempo,</span><select data-k="varReps">${[1, 2, 3, 4].map((n) => `<option value="${n}" ${+st.varReps === n ? "selected" : ""}>${n}×</option>`).join("")}</select><span class="small muted">each</span></div>
+    </div>`;
   box.onchange = (e) => {
     const t = e.target;
     if (t.dataset.tempo) {
       const v = +t.dataset.tempo;
       st.tempos = t.checked ? [...new Set([...(st.tempos || []), v])].sort((a, b) => a - b) : (st.tempos || []).filter((x) => x !== v);
-    } else if (t.dataset.k === "reps") st.reps = +t.value;
+    } else if (["reps", "varReps", "varTempo"].includes(t.dataset.k)) st[t.dataset.k] = +t.value;
     else if (t.dataset.k) st[t.dataset.k] = t.checked;
     onChange();
   };
@@ -367,7 +384,7 @@ async function practice(scope) {
   try { await player.start(S.plan, 0); } catch (e) { alert("Couldn't start the sound: " + e.message); }
   updateTransport();
 }
-$("btnPracticeAll").onclick = () => practice("all");
+$("btnPracticeAll").onclick = () => { location.href = `session.html?score=${S.id}`; };
 $("btnPlay").onclick = () => (player.playing ? (player.stop(), updateTransport()) : practice(S.plan?.scope || "all"));
 $("btnStop").onclick = () => { player.stop(); updateTransport(); };
 $("stepStrip").addEventListener("click", async (e) => {
@@ -381,7 +398,7 @@ player.onEnd = () => updateTransport();
 function updateTransport() {
   $("btnPlay").disabled = !S.passages.length;
   $("btnStop").disabled = !player.playing;
-  $("btnPlay").textContent = player.playing ? "❚❚ Pause" : "▶ Practice";
+  $("btnPlay").textContent = player.playing ? "❚❚ Pause" : "▶ Listen";
 }
 $("tempo").oninput = () => { $("tempoVal").textContent = $("tempo").value + "%"; };
 $("tempo").onchange = () => refreshPlanIfPracticing();
@@ -391,7 +408,7 @@ async function showStep(step, force = false) {
   if (!step) return;
   const p = S.passages.find((x) => x.id === step.passageId);
   if (!p) return;
-  const from = S.evs[p.a].mi + 1, to = S.evs[p.b].mi + 1;
+  const from = S.evs[p.a].mi, to = S.evs[p.b].mi;  // bar positions (0 = first bar), not printed numbers
   if (force || !shown || shown.passageId !== step.passageId) {
     shown = step;
     await render({ from, to });
@@ -400,6 +417,8 @@ async function showStep(step, force = false) {
   const k = S.plan.steps.indexOf(step);
   $("stepLabel").innerHTML = `<span class="pdot" style="background:${colorOf(p)}"></span>${esc(step.passageName)}: <b>${esc(step.label)}</b>`;
   $("stepSub").textContent = `Step ${k + 1} of ${S.plan.steps.length}`;
+  $("stepExplain").textContent = step.explain || "";
+  $("stepExplain").hidden = !step.explain;
   document.querySelectorAll("#stepStrip li").forEach((li) => li.classList.toggle("now", +li.dataset.k === k));
   document.querySelector(`#stepStrip li[data-k="${k}"]`)?.scrollIntoView({ block: "nearest", inline: "center" });
   // faint labels where the vowel (or syllable) changes; one bright marker follows the note being sung
@@ -411,6 +430,14 @@ async function showStep(step, force = false) {
     if (!pos || !changed) return;
     html += `<span class="vw ${it.red ? "red" : "lyr"}" data-i="${it.i}" style="left:${pos.x}px;top:${pos.top - 12}px">${esc(it.text)}</span>`;
   });
+  // backward chaining: a line where this chunk starts
+  const cf = step.chainFrom != null && S.pos.get(step.chainFrom);
+  if (cf) html += `<span class="chainfrom" style="left:${cf.x - 14}px;top:${cf.top - 34}px;height:${cf.bottom - cf.top + 60}px"><b>start</b></span>`;
+  // articulation marks under the notes: > accent, · staccato
+  for (const it of step.items) {
+    const pos = S.pos.get(it.i);
+    if (pos && (it.accent || it.stacc)) html += `<span class="artic" style="left:${pos.x}px;top:${pos.bottom + 8}px">${it.accent ? "&gt;" : "•"}</span>`;
+  }
   ov.innerHTML = html + `<span class="vnow" id="vnow" hidden></span>`;
   S.nowJ = -2;
   S.lineSys = null;
@@ -477,8 +504,9 @@ async function excerptImage(p) {
     document.body.appendChild(host);
     const inner = document.createElement("div"); host.appendChild(inner);
     const o = new OSMD.OpenSheetMusicDisplay(inner, { backend: "svg", autoResize: false, drawTitle: false, drawPartNames: false, drawLyrics: true,
-      drawFromMeasureNumber: S.evs[p.a].mi + 1, drawUpToMeasureNumber: S.evs[p.b].mi + 1 });
+    });
     await o.load(xmlText);
+    drawBars(o, S.evs[p.a].mi, S.evs[p.b].mi);
     o.zoom = 1.6; o.render();
     const r = inner.querySelector("svg").getBoundingClientRect();
     const fit = Math.min(AREA[0] / r.width, AREA[1] / r.height);
@@ -587,4 +615,4 @@ $("btnUpload").onclick = async () => {
 
 window.addEventListener("resize", () => { if (!S.osmd) return; computePositions(); S.mode === "edit" ? drawEditOverlay() : shown && showStep(shown); });
 loadLibrary();
-Object.assign(window, { colo: { S, player } });
+Object.assign(window, { colo: { S, player }, __excerpt: (p) => excerptImage(p) });
